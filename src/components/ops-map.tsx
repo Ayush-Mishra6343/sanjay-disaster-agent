@@ -833,7 +833,16 @@ function OpsMapInner({
         : `${compactName} · ${effEta}m · ${h.traumaBeds}b`;
       el.append(iconSpan, labelSpan);
 
-      const mk = new maplibregl.Marker({ element: el }).setLngLat([h.lng, h.lat]).addTo(map);
+      const mk = new maplibregl.Marker({
+        element: el,
+        ...(h.id === "hosp-city"
+          ? { anchor: "right" as const, offset: [-10, -10] as [number, number] }
+          : h.id === "hosp-metro"
+          ? { anchor: "left" as const, offset: [10, 10] as [number, number] }
+          : {}),
+      })
+        .setLngLat([h.lng, h.lat])
+        .addTo(map);
       mk.getElement().style.zIndex = "5";
       markersRef.current.push(mk);
     });
@@ -1020,7 +1029,7 @@ function OpsMapInner({
 
   return (
     <div
-      className="relative h-full w-full min-h-[260px] bg-[var(--bg-canvas)]"
+      className="relative isolate z-0 h-full w-full min-h-[260px] bg-[var(--bg-canvas)] overflow-hidden"
       style={{ backgroundColor: darkMode ? "#090d16" : "#e2e8f0" }}
     >
       <div ref={containerRef} className="h-full w-full" />

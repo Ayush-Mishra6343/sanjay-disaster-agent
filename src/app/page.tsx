@@ -714,7 +714,7 @@ export default function SpatialCommandHome() {
       </aside>
 
       {/* FLOATING BOTTOM-CENTER VOICE COMMAND CAPSULE */}
-      <div className="fixed bottom-20 sm:bottom-5 inset-x-0 z-30 flex justify-center px-4 pointer-events-none">
+      <div className="fixed bottom-20 sm:bottom-5 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
         <div className="pointer-events-auto w-full flex justify-center">
           <VoiceBar floating />
         </div>

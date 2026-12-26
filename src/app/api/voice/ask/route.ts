@@ -70,27 +70,94 @@ function sanitizeAction(
 
 function detectNavigationAction(utterance: string): VoiceAction {
   const lower = utterance.toLowerCase().trim();
-  // Match leading navigation verbs only so questions like "Which hospital is open?" answer instead of redirecting!
-  const wantsNav = /^(?:please\s+)?(?:open|go to|show|navigate to|switch to|view)\b/.test(lower) ||
+  const isHowToOrWhere =
+    /\b(?:how (?:do i|can i|to)|where (?:do i|can i|should i|is|are|to)|guide me|take me to|show me how)\b/.test(lower) ||
+    /कैसे|कहाँ.*(?:जोड़|स्कैन|खोज|प्रिंट|जाऊँ|जाएं|करें)/.test(utterance);
+  const wantsNav =
+    /^(?:please\s+)?(?:open|go to|show|navigate to|switch to|view)\b/.test(lower) ||
     lower.includes("खोलो") ||
     lower.includes("दिखाओ") ||
     lower.includes("चलो");
-  if (!wantsNav) return null;
+  if (!wantsNav && !isHowToOrWhere) return null;
 
-  if (lower.includes("hospital") || lower.includes("अस्पताल") || /\ber\b/.test(lower)) {
-    return { type: "open_route", target: "/hospital" };
-  }
-  if (lower.includes("family") || lower.includes("परिवार") || lower.includes("reunif")) {
-    return { type: "open_route", target: "/family" };
-  }
-  if (lower.includes("field") || lower.includes("capture") || lower.includes("camera") || lower.includes("फ़ोटो") || lower.includes("फोटो")) {
+  if (
+    lower.includes("add a patient") ||
+    lower.includes("add patient") ||
+    lower.includes("new patient") ||
+    lower.includes("new person") ||
+    lower.includes("field") ||
+    lower.includes("capture") ||
+    lower.includes("camera") ||
+    lower.includes("photo") ||
+    lower.includes("फ़ोटो") ||
+    lower.includes("फोटो") ||
+    lower.includes("जोड़")
+  ) {
     return { type: "open_route", target: "/field" };
   }
-  if (lower.includes("tag") || lower.includes("qr") || lower.includes("टैग")) {
+  if (
+    lower.includes("scan") ||
+    lower.includes("reroute") ||
+    lower.includes("decline") ||
+    lower.includes("accept") ||
+    lower.includes("reception") ||
+    (wantsNav && (lower.includes("hospital") || lower.includes("अस्पताल") || /\ber\b/.test(lower)))
+  ) {
+    return { type: "open_route", target: "/hospital" };
+  }
+  if (lower.includes("family") || lower.includes("missing") || lower.includes("परिवार") || lower.includes("reunif")) {
+    return { type: "open_route", target: "/family" };
+  }
+  if (lower.includes("wristband") || lower.includes("print") || lower.includes("tag") || lower.includes("qr") || lower.includes("टैग")) {
     return { type: "open_route", target: "/tag" };
+  }
+  if (lower.includes("health") || lower.includes("system status") || lower.includes("api status")) {
+    return { type: "open_route", target: "/health" };
+  }
+  if (lower.includes("live map") || lower.includes("all tags") || lower.includes("command")) {
+    return { type: "open_route", target: "/" };
   }
   return null;
 }
+
+const ROUTE_GUIDANCE: Record<string, { name: string; hi: string; en: string; ev: string }> = {
+  "/": {
+    name: "Live Map",
+    hi: "'Live Map' पर सभी मरीज़ों, अस्पतालों और रूट को एक साथ देख सकते हैं।",
+    en: "Go to Live Map (/) to track all active patient tags, hospital beds, and routes across Kanpur.",
+    ev: "[MAP · /]",
+  },
+  "/field": {
+    name: "Add Patient",
+    hi: "'Add Patient' पर जाएँ — फोटो जोड़ें, चोट की जाँच करें, प्रायोरिटी चुनें और अस्पताल को अलर्ट भेजें।",
+    en: "Go to Add Patient (/field) — upload or snap a photo, confirm injuries, pick triage priority, and alert a hospital.",
+    ev: "[NEW_TAG · /field]",
+  },
+  "/hospital": {
+    name: "Hospitals",
+    hi: "'Hospitals' पर जाएँ — मरीज़ स्वीकार करें, रीरूट मंज़ूर करें, Alert v2 पुष्टि करें और QR स्कैन करें।",
+    en: "Go to Hospitals (/hospital) — accept requests, approve reroutes, acknowledge Alert v2, and scan the QR wristband.",
+    ev: "[HOSPITAL · /hospital]",
+  },
+  "/family": {
+    name: "Find Family",
+    hi: "'Find Family' पर जाएँ — टैटू, चूड़ी या कपड़ों के विवरण से गोपनीय तरीके से खोजें।",
+    en: "Go to Find Family (/family) — search by tattoo, jewelry, or clothing clues with zero public victim photos.",
+    ev: "[REUNIFY · /family]",
+  },
+  "/tag": {
+    name: "QR Wristbands",
+    hi: "'QR Wristbands' पर जाएँ — प्रिंट या स्कैन करने योग्य मरीज़ टैग खोलें।",
+    en: "Go to QR Wristbands (/tag) — view or print scannable wristbands (SJ-042, SJ-019, SJ-044, decoy SJ-999).",
+    ev: "[QR · /tag]",
+  },
+  "/health": {
+    name: "System Status",
+    hi: "'System Status' पर जाएँ — वॉइस, विज़न, रूटिंग और सिस्टम हेल्थ देखें।",
+    en: "Go to System Status (/health) — check live voice, vision, routing, and API readiness.",
+    ev: "[HEALTH · /health]",
+  },
+};
 
 interface AskBody {
   utterance?: string;
@@ -185,14 +252,27 @@ function deterministicFallback(utterance: string, body: AskBody) {
   }
 
   const navAction = detectNavigationAction(utterance);
-  if (navAction?.type === "open_route" && navAction.target) {
-    const labelMap: Record<string, { hi: string; en: string; ev: string }> = {
-      "/hospital": { hi: "अस्पताल ER व्यू खुल रहा है।", en: "Opening Hospital ER view.", ev: "[NAV · HOSPITAL]" },
-      "/family": { hi: "परिवार खोज व्यू खुल रहा है।", en: "Opening Family reunification view.", ev: "[REUNIFY · FAMILY]" },
-      "/field": { hi: "फ़ील्ड कैप्चर व्यू खुल रहा है।", en: "Opening Field capture view.", ev: "[VOICE · FIELD]" },
-      "/tag": { hi: "टैग और QR व्यू खुल रहा है।", en: "Opening Tags & QR view.", ev: "[QR · TAGS]" },
+  const asksToAddNow =
+    /\b(?:please\s+add|add a (?:patient|person)|create (?:a )?(?:new )?(?:patient|person|tag)|new person|new tag)\b/.test(lower) ||
+    lower.includes("नया केस") ||
+    lower.includes("नया व्यक्ति") ||
+    lower.includes("मरीज़ जोड़");
+  if (asksToAddNow) {
+    return {
+      intent: "new_person",
+      replyHi: "नया टैग बन रहा है। 'Add Patient' पर जा रहे हैं — फोटो जोड़ें, प्रायोरिटी चुनें और अस्पताल को अलर्ट भेजें।",
+      replyEn: "Creating a new tag and opening Add Patient — upload or snap a photo, set triage priority, and alert a hospital.",
+      evidence: `[NEW_TAG · /field]`,
+      observation: null,
+      action: { type: "new_person", target: "/field" } as VoiceAction,
     };
-    const meta = labelMap[navAction.target] ?? { hi: "व्यू खुल रहा है।", en: "Opening requested view.", ev: "[NAV]" };
+  }
+  if (navAction?.type === "open_route" && navAction.target) {
+    const meta = ROUTE_GUIDANCE[navAction.target] ?? {
+      hi: "निर्देशित पेज खुल रहा है।",
+      en: "Opening the requested page.",
+      ev: "[NAV]",
+    };
     return {
       intent: "answer",
       replyHi: meta.hi,
@@ -239,11 +319,11 @@ function deterministicFallback(utterance: string, body: AskBody) {
   if (lower.includes("new person") || lower.includes("new tag") || lower.includes("नया केस") || lower.includes("नया व्यक्ति")) {
     return {
       intent: "new_person",
-      replyHi: "Proposed action: नया रेस्क्यू टैग स्थानीय रूप से जोड़ने का अनुरोध।",
-      replyEn: "Proposed action: create a new rescue tag locally on the Kanpur map.",
-      evidence: `[NEW_TAG_PROPOSED]`,
+      replyHi: "नया टैग बन रहा है। 'Add Patient' पर जाएँ — फोटो जोड़ें, प्रायोरिटी चुनें और अस्पताल को अलर्ट भेजें।",
+      replyEn: "Creating a new tag and opening Add Patient — attach a photo, set triage priority, and alert a hospital.",
+      evidence: `[NEW_TAG · /field]`,
       observation: null,
-      action: { type: "new_person" } as VoiceAction,
+      action: { type: "new_person", target: "/field" } as VoiceAction,
     };
   }
 
@@ -303,8 +383,19 @@ export async function POST(req: NextRequest) {
   }
 
   const prompt = `You are SANJAY, a calm, concise, life-safety voice agent for disaster response in Kanpur.
-Follow Cognitive Load Theory: MAX 22 words per spoken reply. Never ramble. Never invent beds, arrival times, or identities. Never diagnose internal injuries.
+Follow Cognitive Load Theory: MAX 26 words per spoken reply. Never ramble. Never invent beds, arrival times, or identities. Never diagnose internal injuries.
 Never output "ARRIVED_NULL" in evidence tags — use [STATUS · PENDING] when not arrived.
+
+App pages you can direct responders to (always name the exact page and next step when someone asks "how" or "where" to do something!):
+- Live Map (/): track all active patient tags, hospital capacity, and street routes
+- Add Patient (/field): upload/snap a photo, confirm injuries, pick triage priority, and alert a hospital
+- Hospitals (/hospital): simulate decline/reroute, accept incoming requests, acknowledge Alert v2, and scan arrival QR wristbands
+- Find Family (/family): privacy-safe search by tattoo/bangle/clothing clues (no public victim photos)
+- QR Wristbands (/tag): display or print scannable patient tags (SJ-042, SJ-019, SJ-044, decoy SJ-999)
+- System Status (/health): check live voice, vision, routing, and API health
+
+When intent is "new_person", ALWAYS set action {"type":"new_person","target":"/field"}, evidence "[NEW_TAG · /field]", and tell the user clearly to go to Add Patient to attach a photo, set triage priority, and alert a hospital. NEVER ask them to type person details into the voice bar.
+When the user asks "how do I..." or "where do I...", explain the exact page name and steps briefly AND set action {"type":"open_route","target":"<matching route>"}.
 
 Current context JSON:
 ${JSON.stringify({

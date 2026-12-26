@@ -38,7 +38,19 @@ interface VoiceReply {
   engine: string;
   isAlert?: boolean;
   statusLabel?: "Proposed action" | "Logged locally" | "Confirmed";
+  actionRoute?: string | null;
+  actionLabel?: string | null;
+  ttsEngine?: string | null;
 }
+
+const ROUTE_CTA_LABELS: Record<string, string> = {
+  "/": "Open Live Map",
+  "/field": "Open Add Patient",
+  "/hospital": "Open Hospitals",
+  "/family": "Open Find Family",
+  "/tag": "Open QR Wristbands",
+  "/health": "Open System Status",
+};
 
 interface VoiceTurn {
   id: string;
@@ -155,9 +167,11 @@ function detectDeteriorationBodyZone(lower: string, flags: string[]): BodyZoneId
 
 function resolveEvidenceRoute(evidence: string): string | null {
   const up = evidence.toUpperCase();
-  if (up.includes("ALERT_V") || up.includes("QR") || up.includes("HOSPITAL")) return "/hospital";
-  if (up.includes("REUNIFY") || up.includes("FAMILY")) return "/family";
-  if (up.includes("VOICE") || up.includes("NEW_TAG")) return "/field";
+  if (up.includes("ALERT_V") || up.includes("QR") || up.includes("HOSPITAL") || up.includes("/HOSPITAL")) return "/hospital";
+  if (up.includes("REUNIFY") || up.includes("FAMILY") || up.includes("/FAMILY")) return "/family";
+  if (up.includes("HEALTH") || up.includes("/HEALTH")) return "/health";
+  if (up.includes("/TAG")) return "/tag";
+  if (up.includes("VOICE") || up.includes("NEW_TAG") || up.includes("/FIELD")) return "/field";
   return null;
 }
 
@@ -524,10 +538,10 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         pushHistory(trimmed, replyText, ev, "Safety Guard");
         // Unlock input controls immediately once text reply is shown; load TTS in background
         setPhase("idle");
-        void speakWithSarvam(replyText, activeLang).then((engine) => {
+        void speakWithSarvam(replyText, activeLang).then((ttsEngine) => {
           setLastReply((prev) =>
             prev && prev.text === replyText && prev.evidence === ev
-              ? { ...prev, engine }
+              ? { ...prev, ttsEngine }
               : prev
           );
         });
@@ -598,9 +612,35 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           };
 
           let statusLabel: VoiceReply["statusLabel"] | undefined;
+          let evidenceOut = data.evidence;
+          let replyText =
+            activeLang === "en-IN"
+              ? data.replyEn
+              : activeLang === "hi-IN"
+              ? data.replyHi
+              : data.replyLocal || data.replyHi || data.replyEn;
+          let actionRoute: string | null =
+            data.action?.type === "open_route" &&
+            data.action.target &&
+            ALLOWED_NAV_ROUTES.has(data.action.target)
+              ? data.action.target
+              : null;
+
           if (data.intent === "new_person" || data.action?.type === "new_person") {
-            createNewCase();
-            statusLabel = "Logged locally";
+            const newTagId = createNewCase();
+            statusLabel = "Confirmed";
+            evidenceOut = `[NEW_TAG · ${newTagId}]`;
+            actionRoute = "/field";
+            replyText =
+              activeLang === "hi-IN"
+                ? `टैग ${newTagId} बन गया। 'Add Patient' खुल रहा है — फोटो जोड़ें, प्रायोरिटी चुनें और अस्पताल को अलर्ट भेजें।`
+                : `Created ${newTagId}. Opening Add Patient — upload or snap a photo, set triage priority, and alert a hospital.`;
+            toast.success(
+              activeLang === "hi-IN"
+                ? `${newTagId} बन गया — Add Patient खुल रहा है`
+                : `${newTagId} created — opening Add Patient`
+            );
+            router.push("/field");
           } else if (data.intent === "log_observation" && data.observation?.label) {
             (
               addObservation as (
@@ -633,35 +673,32 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             router.push(data.action.target);
           }
 
-          const replyText =
-            activeLang === "en-IN"
-              ? data.replyEn
-              : activeLang === "hi-IN"
-              ? data.replyHi
-              : data.replyLocal || data.replyHi || data.replyEn;
           const isAlert =
             data.intent === "deterioration" ||
-            data.evidence.toUpperCase().includes("ALERT_V") ||
-            data.evidence.toUpperCase().includes("RED_FLAG");
+            evidenceOut.toUpperCase().includes("ALERT_V") ||
+            evidenceOut.toUpperCase().includes("RED_FLAG");
+          const resolvedRoute = actionRoute ?? resolveEvidenceRoute(evidenceOut);
           setLastReply({
             text: replyText,
-            evidence: data.evidence,
+            evidence: evidenceOut,
             engine: data.engine,
             isAlert,
             statusLabel,
+            actionRoute: resolvedRoute,
+            actionLabel: resolvedRoute ? ROUTE_CTA_LABELS[resolvedRoute] ?? null : null,
           });
-          pushHistory(trimmed, replyText, data.evidence, data.engine);
+          pushHistory(trimmed, replyText, evidenceOut, data.engine);
           addTrace({
             stepType: "VOICE_PARSE",
             summary: `Voice (${data.intent}): "${trimmed.slice(0, 48)}"`,
-            evidenceRef: `${data.evidence} · ${data.engine}`,
+            evidenceRef: `${evidenceOut} · ${data.engine}`,
           });
           // Unlock input controls immediately once answer is shown; fetch & play TTS asynchronously
           setPhase("idle");
-          void speakWithSarvam(replyText, activeLang).then((engine) => {
+          void speakWithSarvam(replyText, activeLang).then((ttsEngine) => {
             setLastReply((prev) =>
-              prev && prev.text === replyText && prev.evidence === data.evidence
-                ? { ...prev, engine }
+              prev && prev.text === replyText && prev.evidence === evidenceOut
+                ? { ...prev, ttsEngine }
                 : prev
             );
           });
@@ -1076,7 +1113,12 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         lastReply.evidence.toUpperCase().includes("ALERT_V") ||
         lastReply.evidence.toUpperCase().includes("RED_FLAG"))
   );
-  const evidenceHref = lastReply ? resolveEvidenceRoute(lastReply.evidence) : null;
+  const evidenceHref = lastReply
+    ? lastReply.actionRoute ?? resolveEvidenceRoute(lastReply.evidence)
+    : null;
+  const ctaLabel =
+    lastReply?.actionLabel ??
+    (evidenceHref ? ROUTE_CTA_LABELS[evidenceHref] ?? null : null);
 
   const phaseLabel =
     phase === "listening"
@@ -1174,8 +1216,20 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
                     </span>
                   )}
 
+                  {evidenceHref && ctaLabel && (
+                    <button
+                      type="button"
+                      onClick={() => router.push(evidenceHref)}
+                      className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-ops-soft)] border border-[var(--accent-ops-fill)]/40 px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-ops)] hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      {ctaLabel}
+                      <ArrowUpRight className="h-2.5 w-2.5" />
+                    </button>
+                  )}
+
                   <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
                     · {lastReply.engine}
+                    {lastReply.ttsEngine ? ` · ${lastReply.ttsEngine}` : ""}
                   </span>
 
                   {undoSecondsLeft > 0 && isAlert && (
