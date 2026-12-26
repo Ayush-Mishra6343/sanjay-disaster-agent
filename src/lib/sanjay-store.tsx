@@ -773,13 +773,22 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       const current = stateRef.current;
       const newId = nextTagNumber(current.cases);
       const ts = nowIst();
-      // Slight radial spread around Moti Jheel so newly added pins never stack on top of SJ-042
+      // Distinct real Kanpur demo sectors so 10+ simultaneous tags spread cleanly across the map
       const idx = current.cases.length;
       const hasRealCoords = opts?.lat !== undefined && opts?.lng !== undefined;
-      const offsetLat = hasRealCoords ? 0 : ((idx % 3) - 1) * 0.0028;
-      const offsetLng = hasRealCoords ? 0 : (((idx + 1) % 3) - 1) * 0.0032;
-      const lat = opts?.lat ?? Number((26.4758 + offsetLat).toFixed(4));
-      const lng = opts?.lng ?? Number((80.3168 + offsetLng).toFixed(4));
+      const DEMO_SECTORS = [
+        { lat: 26.4712, lng: 80.2965, landmark: "Kakadeo Crossing, Kanpur (Demo)" },
+        { lat: 26.4865, lng: 80.3125, landmark: "Swaroop Nagar North, Kanpur (Demo)" },
+        { lat: 26.4785, lng: 80.3340, landmark: "Civil Lines, Kanpur (Demo)" },
+        { lat: 26.4622, lng: 80.3210, landmark: "Govind Nagar East, Kanpur (Demo)" },
+        { lat: 26.4848, lng: 80.3282, landmark: "Tilak Nagar, Kanpur (Demo)" },
+        { lat: 26.4680, lng: 80.2920, landmark: "Shastri Nagar, Kanpur (Demo)" },
+        { lat: 26.4910, lng: 80.3010, landmark: "Kalyanpur Link Rd, Kanpur (Demo)" },
+        { lat: 26.4605, lng: 80.3035, landmark: "Kidwai Nagar West, Kanpur (Demo)" },
+      ];
+      const sector = DEMO_SECTORS[idx % DEMO_SECTORS.length];
+      const lat = opts?.lat ?? sector.lat;
+      const lng = opts?.lng ?? sector.lng;
       const locationSource: LocationState["source"] = hasRealCoords
         ? (opts?.source ?? "AUTO_GPS")
         : "DEMO_LOCATION";
@@ -800,7 +809,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           lng,
           accuracyM,
           source: locationSource,
-          landmark: opts?.landmark || "Swaroop Nagar / Moti Jheel Sector, Kanpur",
+          landmark: opts?.landmark || sector.landmark,
           updatedAt: ts,
         },
         clinicalObservations: [],
