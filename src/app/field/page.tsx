@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import {
   MapPin,
@@ -78,6 +79,8 @@ export default function SpatialFieldStudio() {
     selectCase,
     cases,
     sendPreAlert,
+    stageMadhurajDemoRequest,
+    simulateOffline,
   } = useSanjay();
 
   const [selectedZone, setSelectedZone] = useState<BodyZoneId | null>(null);
@@ -102,6 +105,13 @@ export default function SpatialFieldStudio() {
     (o) => o.severityFlag === "RED_FLAG"
   );
   const canAlertHospital = activeCase.triage !== null;
+  const hasArrived = activeCase.status === "ARRIVED_QR_VERIFIED";
+  const canStageMadhuraj =
+    isDemoLocation &&
+    canAlertHospital &&
+    activeCase.status === "CAPTURED" &&
+    !simulateOffline &&
+    hospitals.some((hospital) => hospital.id === "hosp-metro" && hospital.status !== "DECLINED");
 
   const zoneObs = activeCase.clinicalObservations.filter(
     (o) => !selectedZone || o.bodyZone === selectedZone
@@ -384,38 +394,52 @@ export default function SpatialFieldStudio() {
               </DialogContent>
             </Dialog>
 
-            <div className="flex items-center gap-2">
-              {!canAlertHospital && (
-                <span className="text-[11px] font-medium text-[var(--triage-amber)] whitespace-nowrap">
-                  Pick triage first
-                </span>
-              )}
-              <Button
-                size="sm"
-                disabled={!canAlertHospital}
-                title={canAlertHospital ? undefined : "Pick triage first"}
-                aria-describedby={!canAlertHospital ? "triage-prereq-hint" : undefined}
-                onClick={() => sendPreAlert()}
-                className={cn(
-                  "rounded-lg h-9 px-4 font-semibold",
-                  canAlertHospital
-                    ? "bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-88"
-                    : "border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-muted)] opacity-70"
-                )}
-              >
-                <Send className="h-3.5 w-3.5" />
-                {targetHospital
-                  ? targetHospital.trafficStatus === "BLOCKED"
-                    ? `Alert ${targetHospital.shortName} · Blocked`
-                    : `Alert ${targetHospital.shortName} · ${effectiveEta(targetHospital)}m`
-                  : "Alert Hospital"}
+            {hasArrived ? (
+              <Button size="sm" variant="confirm" asChild>
+                <Link href="/hospital">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  View verified handoff
+                </Link>
               </Button>
-              {!canAlertHospital && (
-                <span id="triage-prereq-hint" className="sr-only">
-                  Select a triage priority in Step 2 before alerting a hospital.
-                </span>
-              )}
-            </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {canStageMadhuraj && (
+                  <Button size="sm" variant="ghost" onClick={stageMadhurajDemoRequest}>
+                    Demo: Request Madhuraj
+                  </Button>
+                )}
+                {!canAlertHospital && (
+                  <span className="text-[11px] font-medium text-[var(--triage-amber)] whitespace-nowrap">
+                    Pick triage first
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  disabled={!canAlertHospital}
+                  title={canAlertHospital ? undefined : "Pick triage first"}
+                  aria-describedby={!canAlertHospital ? "triage-prereq-hint" : undefined}
+                  onClick={() => sendPreAlert()}
+                  className={cn(
+                    "rounded-lg h-9 px-4 font-semibold",
+                    canAlertHospital
+                      ? "bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-88"
+                      : "border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-muted)] opacity-70"
+                  )}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {targetHospital
+                    ? targetHospital.trafficStatus === "BLOCKED"
+                      ? `Alert ${targetHospital.shortName} · Blocked`
+                      : `Alert ${targetHospital.shortName} · ${effectiveEta(targetHospital)}m`
+                    : "Alert Hospital"}
+                </Button>
+                {!canAlertHospital && (
+                  <span id="triage-prereq-hint" className="sr-only">
+                    Select a triage priority in Step 2 before alerting a hospital.
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </header>
 

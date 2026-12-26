@@ -103,6 +103,8 @@ export function ProvenanceBadge({
 
 export function CaseStatusBadge({ status }: { status: CaseStatus }) {
   switch (status) {
+    case "CAPTURED":
+      return <Badge variant="neutral">At scene</Badge>;
     case "ARRIVED_QR_VERIFIED":
       return (
         <Badge variant="greenSolid">
