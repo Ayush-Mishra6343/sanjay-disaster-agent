@@ -84,7 +84,7 @@ export default function SpatialHospitalErPage() {
 
   return (
     <div className="flex-1 w-full">
-      <div className="w-full max-w-[1320px] mx-auto px-4 lg:px-8 pt-5 pb-24 sm:pb-12 flex flex-col gap-7">
+      <div className="w-full max-w-[1320px] mx-auto px-4 lg:px-8 pt-5 pb-32 sm:pb-12 flex flex-col gap-7">
         {/* Urgent v2 Deterioration Banner */}
         <AnimatePresence>
           {activeCase.requiresFreshAck && (

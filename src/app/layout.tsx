@@ -53,8 +53,8 @@ export default function RootLayout({
         <SanjayProvider>
           <AppShell>{children}</AppShell>
           <Toaster
-            position="top-center"
-            offset={64}
+            position="bottom-right"
+            offset={20}
             toastOptions={{
               style: {
                 background: "var(--bg-surface-elevated)",

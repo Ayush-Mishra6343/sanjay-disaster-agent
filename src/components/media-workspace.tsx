@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import {
   Camera,
   ImagePlus,
@@ -318,23 +318,21 @@ export function MediaWorkspace({
         <button
           type="button"
           onClick={() => photoInputRef.current?.click()}
-          className="hidden xl:inline text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer whitespace-nowrap"
+          className="inline-flex shrink-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer whitespace-nowrap"
         >
           + Upload
         </button>
       </div>
 
-      {/* Main Canvas with silky AnimatePresence mode crossfades */}
+      {/* Main Canvas — instant switch guarantees BodyMap never stalls behind exiting Camera stream */}
       <div className="flex-1 flex flex-col min-h-[380px]">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={mode}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-            className="flex-1 flex flex-col"
-          >
+        <motion.div
+          key={mode}
+          initial={{ opacity: 0.25 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
+          className="flex-1 flex flex-col"
+        >
             {mode === "bodymap" && (
               <BodyMap
                 observations={observations}
@@ -358,8 +356,20 @@ export function MediaWorkspace({
                   <img
                     src={activePhoto}
                     alt="Uploaded rescue photo"
-                    className="max-h-[400px] w-full object-contain select-none"
+                    className={cn(
+                      "max-h-[400px] w-full object-contain select-none transition-opacity duration-200",
+                      analyzing && "opacity-70"
+                    )}
                   />
+                  {analyzing && (
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/35 backdrop-blur-[2px]">
+                      <div className="w-full h-0.5 bg-gradient-to-r from-transparent via-sky-400 to-transparent animate-pulse mb-3" />
+                      <div className="inline-flex items-center gap-2 rounded-full bg-zinc-950/85 border border-white/15 px-3.5 py-1.5 text-xs font-medium text-white shadow-xl">
+                        <Sparkles className="h-3.5 w-3.5 text-sky-400 animate-pulse" />
+                        Auto-identifying person &amp; injuries…
+                      </div>
+                    </div>
+                  )}
                   {pins.map((p, i) => (
                     <div
                       key={p.id}
@@ -532,8 +542,7 @@ export function MediaWorkspace({
             </div>
           </div>
         )}
-          </motion.div>
-        </AnimatePresence>
+        </motion.div>
       </div>
 
       {/* Evidence Thumbnail Strip */}

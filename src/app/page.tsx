@@ -184,9 +184,9 @@ export default function SpatialCommandHome() {
         <div className="fixed top-[68px] sm:top-[72px] left-3 sm:left-1/2 sm:-translate-x-1/2 z-30 glass-sheet rounded-full p-1 inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-medium isolate">
           {(
             [
-              { id: "overview", label: "All Tags (3D)" },
-              { id: "focus", label: `Track ${focusedTagId}` },
-              { id: "flat", label: "2D Flat" },
+              { id: "overview", label: "All Tags (3D)", mobile: "3D" },
+              { id: "focus", label: `Track ${focusedTagId}`, mobile: "Track" },
+              { id: "flat", label: "2D Flat", mobile: "2D" },
             ] as const
           ).map((m) => {
             const active = mapMode === m.id;
@@ -196,7 +196,7 @@ export default function SpatialCommandHome() {
                 type="button"
                 onClick={() => setMapMode(m.id)}
                 className={cn(
-                  "relative px-3 py-1 rounded-full whitespace-nowrap transition-colors cursor-pointer",
+                  "relative px-2.5 sm:px-3 py-1 rounded-full whitespace-nowrap transition-colors cursor-pointer",
                   active
                     ? "text-[var(--text-primary)] font-semibold"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -209,7 +209,8 @@ export default function SpatialCommandHome() {
                     className="absolute inset-0 rounded-full bg-[var(--bg-subtle-hover)] -z-10"
                   />
                 )}
-                {m.label}
+                <span className="sm:hidden">{m.mobile}</span>
+                <span className="hidden sm:inline">{m.label}</span>
               </button>
             );
           })}
@@ -364,8 +365,10 @@ export default function SpatialCommandHome() {
       {/* FLOATING RIGHT LIVE DOSSIER SHEET (Desktop always visible; Mobile toggleable) */}
       <aside
         className={cn(
-          "fixed top-[74px] right-4 bottom-[120px] z-20 w-[min(336px,calc(100vw-32px))] flex-col glass-sheet rounded-2xl overflow-hidden",
-          mobileSheetOpen ? "flex lg:flex top-[112px] lg:top-[74px]" : "hidden lg:flex"
+          "fixed right-4 w-[min(336px,calc(100vw-32px))] flex-col glass-sheet rounded-2xl overflow-hidden",
+          mobileSheetOpen
+            ? "flex top-[114px] bottom-[156px] z-40 lg:top-[74px] lg:bottom-[120px] lg:z-20"
+            : "hidden lg:flex lg:top-[74px] lg:bottom-[120px] lg:z-20"
         )}
       >
         {/* Case Hero Header */}

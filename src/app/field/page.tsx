@@ -167,7 +167,7 @@ export default function SpatialFieldStudio() {
 
   return (
     <div className="flex-1 w-full">
-      <div className="w-full max-w-[1320px] mx-auto px-4 lg:px-8 pt-5 pb-36 sm:pb-8 flex flex-col gap-6">
+      <div className="w-full max-w-[1320px] mx-auto px-4 lg:px-8 pt-5 pb-44 sm:pb-8 flex flex-col gap-6">
         {/* Clean Single-Row Purpose Header */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -390,7 +390,11 @@ export default function SpatialFieldStudio() {
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    Restricted ID Vault ({activeCase.idTraits.length} clues)
+                    Restricted ID Vault (
+                    {selectedZone
+                      ? `${zoneIds.length} of ${activeCase.idTraits.length}`
+                      : `${activeCase.idTraits.length} clues`}
+                    )
                   </span>
                   {vaultOpen ? (
                     <ChevronUp className="h-4 w-4" />

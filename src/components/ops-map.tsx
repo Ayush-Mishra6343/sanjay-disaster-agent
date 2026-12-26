@@ -244,7 +244,12 @@ function ensureKanpurLabels(map: maplibregl.Map, darkMode: boolean) {
 }
 
 /** Builds a vertical glowing pin stem + circular ground target ring inspired by 3D city ops maps. */
-function build3DTagElement(tag: MapTagMarker, isSelected: boolean, onClick?: () => void): HTMLDivElement {
+function build3DTagElement(
+  tag: MapTagMarker,
+  isSelected: boolean,
+  viewMode: MapViewMode,
+  onClick?: () => void
+): HTMLDivElement {
   const color =
     tag.severity === "RED"
       ? "#ef4444"
@@ -255,8 +260,8 @@ function build3DTagElement(tag: MapTagMarker, isSelected: boolean, onClick?: () 
       : tag.severity === "BLACK"
       ? "#3f3f46"
       : "#38bdf8";
-  const ringSize = isSelected ? 46 : 30;
-  const stemHeight = isSelected ? 82 : 42;
+  const ringSize = isSelected ? 42 : 28;
+  const stemHeight = isSelected ? (viewMode === "focus" ? 78 : 58) : 34;
 
   const wrap = document.createElement("div");
   wrap.style.cssText = `display:flex;flex-direction:column;align-items:center;cursor:pointer;pointer-events:auto;position:relative;z-index:${isSelected ? 30 : 12};transform:translateY(${ringSize / 2}px);`;
@@ -344,15 +349,16 @@ export function OpsMap({
 
     map.on("load", syncLayers);
     map.on("style.load", syncLayers);
-    const routeAbortRef = { current: null as AbortController | null };
+    const routeDrawnRef = { current: false };
     map.on("idle", () => {
       if (!map.isStyleLoaded()) return;
       const missingBldg = viewModeRef.current !== "flat" && !map.getLayer("sanjay-3d-buildings");
-      if (missingBldg) {
+      const missingRoute = !routeDrawnRef.current && !map.getLayer("sanjay-route-layer");
+      if (missingBldg || missingRoute) {
+        routeDrawnRef.current = true;
         syncLayers();
       }
     });
-    void routeAbortRef;
 
     const ro = new ResizeObserver(() => {
       map.resize();
@@ -409,7 +415,7 @@ export function OpsMap({
     tagList.forEach((t) => {
       const isSelected = t.id === activeSelectedId;
       if (viewMode === "overview" || viewMode === "focus") {
-        const el = build3DTagElement(t, isSelected, () => onSelectTagRef.current?.(t.id));
+        const el = build3DTagElement(t, isSelected, viewMode, () => onSelectTagRef.current?.(t.id));
         const mk = new maplibregl.Marker({ element: el, anchor: "bottom" })
           .setLngLat([t.lng, t.lat])
           .addTo(map);
@@ -475,11 +481,12 @@ export function OpsMap({
       iconSpan.style.display = "inline-flex";
       const labelSpan = document.createElement("span");
       const effEta = h.etaMinutes + (h.trafficDelayMin ?? 0);
+      const compactName = h.shortName.replace(" Hospital", "").replace(" Hosp", "");
       labelSpan.textContent = isDeclined
-        ? `${h.shortName} · Full`
+        ? `${compactName} · Full`
         : h.trafficStatus === "BLOCKED"
-        ? `${h.shortName} · Blocked`
-        : `${h.shortName} · ${effEta}m · ${h.traumaBeds}b`;
+        ? `${compactName} · Blocked`
+        : `${compactName} · ${effEta}m · ${h.traumaBeds}b`;
       el.append(iconSpan, labelSpan);
 
       const mk = new maplibregl.Marker({ element: el }).setLngLat([h.lng, h.lat]).addTo(map);
@@ -613,24 +620,24 @@ export function OpsMap({
           essential: true,
         });
       } else if (viewMode === "overview" && activeTag) {
-        // Frame ALL tags AND ALL 5 Kanpur hospitals above the bottom VoiceBar
+        // Asymmetric padding guarantees ALL 5 Kanpur hospitals + ALL tags stay visible outside side cards & VoiceBar
         const bounds = new maplibregl.LngLatBounds();
         tagList.forEach((t) => bounds.extend([t.lng, t.lat]));
         hospitals.forEach((h) => bounds.extend([h.lng, h.lat]));
 
         map.fitBounds(bounds, {
           padding: applyPad
-            ? { top: 112, bottom: 185, left: 268, right: 368 }
-            : { top: 68, bottom: 140, left: 40, right: 40 },
-          maxZoom: 14.1,
-          duration: 700,
+            ? { top: 132, bottom: 205, left: 288, right: 378 }
+            : { top: 112, bottom: 165, left: 32, right: 32 },
+          maxZoom: applyPad ? 13.5 : 12.6,
+          duration: 650,
         });
         map.once("moveend", () => {
           if (viewModeRef.current === "overview") {
-            map.easeTo({ pitch: 54, bearing: -14, duration: 480, essential: true });
+            map.easeTo({ pitch: 44, bearing: -12, duration: 450, essential: true });
           }
         });
-        map.easeTo({ pitch: 54, bearing: -14, duration: 550, essential: true });
+        map.easeTo({ pitch: 44, bearing: -12, duration: 500, essential: true });
       } else {
         const bounds = new maplibregl.LngLatBounds();
         tagList.forEach((t) => bounds.extend([t.lng, t.lat]));
