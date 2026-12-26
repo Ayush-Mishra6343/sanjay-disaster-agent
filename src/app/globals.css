@@ -10,6 +10,7 @@
    - Semantic triage accents (Red / Amber / Green) shine cleanly over luminous neutral glass */
 
 :root {
+  color-scheme: light;
   --bg-canvas: #eef1f6;
   --bg-surface: rgba(255, 255, 255, 0.72);
   --bg-surface-elevated: rgba(255, 255, 255, 0.88);
@@ -52,7 +53,18 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.dark select option {
+  background-color: #141926;
+  color: #f5f7fb;
+}
+
 .dark {
+  color-scheme: dark;
   --bg-canvas: #07090f;
   --bg-surface: rgba(255, 255, 255, 0.048);
   --bg-surface-elevated: rgba(26, 30, 42, 0.9);

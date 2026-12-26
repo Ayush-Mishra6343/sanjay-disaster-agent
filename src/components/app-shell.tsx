@@ -213,8 +213,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => (demoOpen ? setDemoOpen(false) : openGuidedDemo())}
-              aria-label="Open 60 second guided demo"
-              title="60s Guided Demo"
+              aria-label="Open guided walkthrough"
+              title="Guided 5-step walkthrough"
               className={cn(
                 "h-8 rounded-full px-2.5 inline-flex items-center gap-1 text-[11px] font-medium transition-colors active:scale-[0.97] cursor-pointer",
                 demoOpen
@@ -223,19 +223,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             >
               <Play className="h-3 w-3" />
-              <span className="hidden lg:inline whitespace-nowrap">60s Demo</span>
+              <span className="hidden lg:inline whitespace-nowrap">Tour</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSimulateOffline(!simulateOffline)}
-              aria-label={isOffline ? "Offline mode active" : "Demo Live mode active — toggle offline simulation"}
+              aria-label={isOffline ? "Offline mode active" : "Online with simulated hospital and traffic feeds — toggle offline simulation"}
               title={
                 !isOnline
                   ? "No network connection detected — updates queue locally"
                   : simulateOffline
-                  ? "Offline simulation active — click to resume Demo Live"
-                  : "Demo capacity & traffic simulated — click to simulate offline"
+                  ? "Offline simulation active — click to resume online"
+                  : "Hospital beds & traffic are simulated — click to test offline mode"
               }
               className={cn(
                 "h-8 rounded-full px-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium transition-colors active:scale-[0.97] cursor-pointer",
@@ -252,7 +252,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : (
                 <>
                   <Radio className="h-3.5 w-3.5" />
-                  <span className="hidden md:inline whitespace-nowrap">Demo Live</span>
+                  <span className="hidden md:inline whitespace-nowrap">Simulated</span>
                 </>
               )}
             </button>
@@ -291,11 +291,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <main className="flex-1 flex flex-col min-h-0">{children}</main>
 
-      {/* Compact Floating 5-Step Guided 60s Demo Stepper */}
+      {/* Compact Floating 5-Step Guided Walkthrough Stepper */}
       <AnimatePresence>
         {demoOpen && (
           <motion.aside
-            aria-label="60-second guided demo"
+            aria-label="Guided walkthrough"
             initial={{ opacity: 0, transform: "translateY(12px) scale(0.97)" }}
             animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }}
             exit={{ opacity: 0, transform: "translateY(8px) scale(0.97)" }}
@@ -306,7 +306,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="flex items-center gap-1.5">
                 <Play className="h-3 w-3 text-[var(--accent-ops)]" />
                 <span className="font-mono-nums text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  60s Demo · {currentStep.step}/{DEMO_STEPS.length}
+                  Walkthrough · {currentStep.step}/{DEMO_STEPS.length}
                 </span>
               </div>
               <button

@@ -63,7 +63,7 @@ const SAMPLE_CASUALTIES: SampleCardSpec[] = [
     id: "sample-head-shirt",
     title: "Sample 1: Forehead injury + blue checkered shirt",
     subtitle: "Adult male · Dark wavy hair · Surface forehead bleeding",
-    badge: "RED demo",
+    badge: "Sample · RED",
     badgeTone: "bg-[#b91c1c] text-white",
     svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480">
   <defs>
@@ -184,7 +184,7 @@ const SAMPLE_CASUALTIES: SampleCardSpec[] = [
     id: "sample-minor-scrape",
     title: "Sample 3: Minor forearm scrape",
     subtitle: "Superficial abrasion · Dirt debris · Walking wounded",
-    badge: "GREEN demo",
+    badge: "Sample · GREEN",
     badgeTone: "bg-[#047857] text-white",
     svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480">
   <defs>
@@ -808,7 +808,7 @@ export function MediaWorkspace({
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)] px-0.5">
-                      <span>1-click Vision demo illustrations</span>
+                      <span>Sample photos</span>
                       <span>DRISHTI · live analysis</span>
                     </div>
                     <div className="grid grid-cols-1 gap-2">

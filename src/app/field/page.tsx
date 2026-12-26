@@ -329,11 +329,13 @@ function FieldStudio() {
                     )}
                   />
                   <span className="truncate max-w-[180px] sm:max-w-[240px]">
-                    {activeCase.location.landmark}
+                    {isDemoLocation
+                      ? activeCase.location.landmark.replace(/\s*\(Demo\)\s*$/i, "")
+                      : activeCase.location.landmark}
                   </span>
                   {isDemoLocation ? (
                     <span className="rounded-full bg-[var(--triage-amber-soft)] border border-[var(--triage-amber-border)] px-2 py-0.5 text-[11px] font-medium text-[var(--triage-amber)] shrink-0">
-                      Demo coordinates
+                      Sample coords
                     </span>
                   ) : (
                     <span
