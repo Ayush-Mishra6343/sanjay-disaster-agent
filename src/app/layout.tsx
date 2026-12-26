@@ -35,7 +35,7 @@ export const metadata: Metadata = {
 };
 
 // Pre-hydration theme sync to eliminate light-mode flash on reload
-const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('sanjay_state_v6_kanpur');if(raw){var p=JSON.parse(raw);if(p&&p.darkMode===false){document.documentElement.classList.remove('dark');}}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('sanjay_state_v7_kanpur');if(raw){var p=JSON.parse(raw);if(p&&p.darkMode===false){document.documentElement.classList.remove('dark');}}}catch(e){}})();`;
 
 // Non-blocking production service worker registration
 const SW_REGISTER_SCRIPT =

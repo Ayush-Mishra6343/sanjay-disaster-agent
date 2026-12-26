@@ -29,7 +29,7 @@ import {
   type LiveStateEnvelope,
 } from "./sanjay-sync";
 
-export const STORAGE_KEY = "sanjay_state_v6_kanpur";
+export const STORAGE_KEY = "sanjay_state_v7_kanpur";
 const STATIC_INIT_TS = "00:00:00 IST";
 
 function nowIst(): string {
@@ -149,8 +149,8 @@ function makeInitialCases(ts: string): RescueCase[] {
       location: {
         lat: 26.4758,
         lng: 80.3168,
-        accuracyM: 6,
-        source: "AUTO_GPS",
+        accuracyM: 0,
+        source: "DEMO_LOCATION",
         landmark: "Moti Jheel Rd, Swaroop Nagar, Kanpur",
         updatedAt: ts,
       },
@@ -218,15 +218,15 @@ function makeInitialCases(ts: string): RescueCase[] {
         {
           id: "tr-42-1",
           stepType: "GPS_LOCK",
-          summary: "GPS locked at Moti Jheel, Kanpur (26.4758, 80.3168)",
-          evidenceRef: "[Browser GPS · ±6m]",
+          summary: "Sample Kanpur location loaded (Moti Jheel, 26.4758, 80.3168)",
+          evidenceRef: "[Demo Location · Not Live GPS]",
           timestamp: ts,
         },
         {
           id: "tr-42-2",
           stepType: "VISION_EXTRACT",
-          summary: "Drafted 2 clinical observations + 3 restricted ID clues",
-          evidenceRef: "[Camera Capture · UNVERIFIED]",
+          summary: "Sample data: 2 preloaded observations + 3 restricted ID clues",
+          evidenceRef: "[Sample Data · UNVERIFIED]",
           reasoning:
             "Clothing marked muddy; tattoo and watch prioritized in Restricted ID Vault for authorized review.",
           timestamp: ts,
@@ -246,8 +246,8 @@ function makeInitialCases(ts: string): RescueCase[] {
       location: {
         lat: 26.4829,
         lng: 80.3001,
-        accuracyM: 8,
-        source: "AUTO_GPS",
+        accuracyM: 0,
+        source: "DEMO_LOCATION",
         landmark: "Rawatpur Crossing, GT Rd, Kanpur",
         updatedAt: ts,
       },
@@ -321,8 +321,8 @@ function makeInitialCases(ts: string): RescueCase[] {
       location: {
         lat: 26.4665,
         lng: 80.3115,
-        accuracyM: 10,
-        source: "AUTO_GPS",
+        accuracyM: 0,
+        source: "DEMO_LOCATION",
         landmark: "Mariampur Rd, Govind Nagar, Kanpur",
         updatedAt: ts,
       },
@@ -487,7 +487,7 @@ interface SanjayContextValue extends PersistedState {
   scanQrArrival: (
     scannedTagId: string,
     confirmedBy: string
-  ) => { ok: boolean; message: string };
+  ) => Promise<{ ok: boolean; message: string }>;
   addTrace: (trace: Omit<AgentTrace, "id" | "timestamp">) => void;
   submitFamilyInquiry: (input: {
     reporterName: string;
@@ -1994,7 +1994,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   );
 
   const scanQrArrival = useCallback(
-    (rawInput: string, confirmedBy: string) => {
+    async (rawInput: string, confirmedBy: string): Promise<{ ok: boolean; message: string }> => {
       const current = stateRef.current;
       const curCase =
         current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
@@ -2064,50 +2064,113 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
       const hosp = current.hospitals.find((h) => h.id === curCase.assignedHospitalId);
       const hospName = hosp?.name ?? "Assigned Hospital";
-      const msg = `VERIFIED: ${expected} received at ${hospName} (${ts}).`;
 
+      // Authoritative server verification required before marking arrival verified
+      let serverData: { ok?: boolean; message?: string; error?: string; evidenceRef?: string } = {};
+      try {
+        const res = await fetch("/api/agent/verify-qr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            rawQr: rawInput,
+            expectedTagId: expected,
+            assignedHospitalId: curCase.assignedHospitalId,
+            assignedHospitalName: hospName,
+            requiresFreshAck: curCase.requiresFreshAck,
+            alertVersion: curCase.alertVersion,
+            confirmedBy,
+          }),
+          signal: AbortSignal.timeout(8_000),
+        });
+        serverData = (await res.json().catch(() => ({}))) as typeof serverData;
+        if (!res.ok || serverData.ok !== true) {
+          const errMsg =
+            serverData.message ||
+            serverData.error ||
+            `Server rejected QR verification (HTTP ${res.status}). Arrival NOT recorded.`;
+          setState((prev) => ({
+            ...prev,
+            cases: updateCaseById(
+              expected,
+              (c) => ({
+                ...c,
+                traces: [
+                  {
+                    id: uid("tr"),
+                    stepType: "QR_CHECK",
+                    summary: `BLOCKED QR verification by server: ${errMsg}`,
+                    evidenceRef: `[QR_SERVER_ERROR · HTTP ${res.status}]`,
+                    timestamp: ts,
+                  },
+                  ...c.traces,
+                ],
+              }),
+              prev
+            ),
+          }));
+          toast.error(errMsg);
+          return { ok: false, message: errMsg };
+        }
+      } catch {
+        const errMsg = `SERVER UNREACHABLE: Could not verify ${expected} with /api/agent/verify-qr. Arrival NOT recorded.`;
+        setState((prev) => ({
+          ...prev,
+          cases: updateCaseById(
+            expected,
+            (c) => ({
+              ...c,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "QR_CHECK",
+                  summary: `BLOCKED QR verification: server unreachable for ${expected}`,
+                  evidenceRef: "[QR_SERVER_UNREACHABLE]",
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            }),
+            prev
+          ),
+        }));
+        toast.error(errMsg);
+        return { ok: false, message: errMsg };
+      }
+
+      const msg = serverData.message || `VERIFIED: ${expected} received at ${hospName} (${ts}).`;
       setState((prev) => ({
         ...prev,
-        cases: updateActiveCase(
-          (c) => ({
-            ...c,
-            status: "ARRIVED_QR_VERIFIED",
-            arrivedAt: ts,
-            arrivedHospital: hospName,
-            arrivedConfirmedBy: confirmedBy,
-            lastUpdatedAt: ts,
-            traces: [
-              {
-                id: uid("tr"),
-                stepType: "QR_CHECK",
-                summary: `Physical QR handoff confirmed: ${expected} at ${hospName}`,
-                evidenceRef: `[QR_VERIFIED · ${ts} · ${confirmedBy}]`,
-                timestamp: ts,
-              },
-              ...c.traces,
-            ],
-          }),
+        cases: updateCaseById(
+          expected,
+          (c) => {
+            if (c.status === "ARRIVED_QR_VERIFIED") return c;
+            return {
+              ...c,
+              status: "ARRIVED_QR_VERIFIED",
+              arrivedAt: ts,
+              arrivedHospital: hospName,
+              arrivedConfirmedBy: confirmedBy,
+              lastUpdatedAt: ts,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "QR_CHECK",
+                  summary: `Physical QR handoff confirmed: ${expected} at ${hospName}`,
+                  evidenceRef:
+                    serverData.evidenceRef || `[QR_VERIFIED · ${ts} · ${confirmedBy}]`,
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            };
+          },
           prev
         ),
       }));
-      // Best-effort backend verification log (keeps offline scanning fast & reliable)
-      void fetch("/api/agent/verify-qr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          rawQr: rawInput,
-          expectedTagId: expected,
-          assignedHospitalId: curCase.assignedHospitalId,
-          assignedHospitalName: hospName,
-          requiresFreshAck: curCase.requiresFreshAck,
-          alertVersion: curCase.alertVersion,
-          confirmedBy,
-        }),
-      }).catch(() => {});
       toast.success(msg);
       return { ok: true, message: msg };
     },
-    [browserOnline, updateActiveCase]
+    [browserOnline, updateActiveCase, updateCaseById]
   );
 
   const addTrace = useCallback(

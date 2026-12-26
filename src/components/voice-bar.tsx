@@ -158,6 +158,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const rafRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const sttAbortRef = useRef<AbortController | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
   const stopFiredRef = useRef(false);
   const langRef = useRef(lang);
   langRef.current = lang;
@@ -208,8 +209,14 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     setLevels([0.2, 0.25, 0.2, 0.25, 0.2]);
   }, []);
 
-  /** Barge-in safety: immediately cut off TTS playback when user interrupts to speak. */
+  /** Barge-in safety: immediately cut off TTS playback & in-flight TTS fetch when user interrupts. */
   const stopSpeaking = useCallback(() => {
+    try {
+      ttsAbortRef.current?.abort();
+      ttsAbortRef.current = null;
+    } catch {
+      // ignore
+    }
     try {
       audioRef.current?.pause();
       audioRef.current = null;
@@ -269,14 +276,20 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const speakWithSarvam = useCallback(
     async (text: string, targetLang: "hi-IN" | "en-IN") => {
       stopSpeaking();
+      const controller = new AbortController();
+      ttsAbortRef.current = controller;
+      const timeoutId = window.setTimeout(() => controller.abort(), 7_000);
       try {
         const res = await fetch("/api/voice/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text, language_code: targetLang }),
+          signal: controller.signal,
         });
+        if (controller.signal.aborted) return "Text";
         if (res.ok) {
           const data = await res.json();
+          if (controller.signal.aborted) return "Text";
           if (data.audioBase64) {
             const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
             audioRef.current = audio;
@@ -289,7 +302,13 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         }
       } catch {
         setPhase((p) => (p === "speaking" ? "idle" : p));
+        if (controller.signal.aborted) return "Text";
         // Browser autoplay blocked or network hiccup -> fall through to Web Speech
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (ttsAbortRef.current === controller) {
+          ttsAbortRef.current = null;
+        }
       }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         try {
@@ -305,7 +324,6 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           setPhase((p) => (p === "speaking" ? "idle" : p));
         }
       }
-      setPhase("idle");
       return "Text";
     },
     [stopSpeaking]
@@ -383,13 +401,14 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           statusLabel: "Logged locally",
         });
         pushHistory(trimmed, replyText, ev, "Safety Guard");
-        const engine = await speakWithSarvam(replyText, activeLang);
-        setLastReply({
-          text: replyText,
-          evidence: ev,
-          engine,
-          isAlert: true,
-          statusLabel: "Logged locally",
+        // Unlock input controls immediately once text reply is shown; load TTS in background
+        setPhase("idle");
+        void speakWithSarvam(replyText, activeLang).then((engine) => {
+          setLastReply((prev) =>
+            prev && prev.text === replyText && prev.evidence === ev
+              ? { ...prev, engine }
+              : prev
+          );
         });
         return;
       }
@@ -510,13 +529,14 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             summary: `Voice (${data.intent}): "${trimmed.slice(0, 48)}"`,
             evidenceRef: `${data.evidence} · ${data.engine}`,
           });
-          const engine = await speakWithSarvam(replyText, activeLang);
-          setLastReply({
-            text: replyText,
-            evidence: data.evidence,
-            engine,
-            isAlert,
-            statusLabel,
+          // Unlock input controls immediately once answer is shown; fetch & play TTS asynchronously
+          setPhase("idle");
+          void speakWithSarvam(replyText, activeLang).then((engine) => {
+            setLastReply((prev) =>
+              prev && prev.text === replyText && prev.evidence === data.evidence
+                ? { ...prev, engine }
+                : prev
+            );
           });
           return;
         }

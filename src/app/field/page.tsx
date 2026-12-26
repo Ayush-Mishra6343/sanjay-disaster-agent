@@ -110,14 +110,26 @@ export default function SpatialFieldStudio() {
     (t) => !selectedZone || t.bodyZone === selectedZone
   );
 
-  const profileSummary =
-    activeCase.personProfile?.summaryLine ||
-    (activeCase.idTraits.length > 0
-      ? activeCase.idTraits
-          .slice(0, 3)
-          .map((t) => t.description)
-          .join(" · ")
-      : "Snap or upload a photo — SANJAY auto-creates a visual ID tag");
+  const isSampleObs = (obsId: string) => /^obs-(?:42|19|43)-/.test(obsId);
+  const hasSampleFindings =
+    !activeCase.photoThumb &&
+    activeCase.clinicalObservations.some((o) => isSampleObs(o.id));
+  const hasIdData = Boolean(activeCase.personProfile || activeCase.idTraits.length > 0);
+  const profileSummary = vaultOpen
+    ? activeCase.personProfile?.summaryLine ||
+      (activeCase.idTraits.length > 0
+        ? activeCase.idTraits
+            .slice(0, 3)
+            .map((t) => t.description)
+            .join(" · ")
+        : "No identifying clues recorded yet.")
+    : hasIdData
+    ? `${activeCase.idTraits.length} restricted ID clue${
+        activeCase.idTraits.length === 1 ? "" : "s"
+      } held behind Restricted ID Vault${
+        hasSampleFindings ? " (sample data)" : ""
+      } — open below for authorized review.`
+    : "Snap or upload a photo — SANJAY drafts clinical notes and stores ID clues inside the restricted panel.";
 
   const acquireAutoGps = () => {
     if (!navigator.geolocation) {
@@ -466,11 +478,11 @@ export default function SpatialFieldStudio() {
                 </div>
               </div>
 
-              <p className="text-base sm:text-lg font-semibold leading-snug text-[var(--text-primary)]">
+              <p className="text-sm sm:text-base font-medium leading-snug text-[var(--text-primary)]">
                 {profileSummary}
               </p>
 
-              {activeCase.personProfile && (
+              {vaultOpen && activeCase.personProfile && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
                   {activeCase.personProfile.complexion && (
                     <div>
@@ -670,6 +682,12 @@ export default function SpatialFieldStudio() {
                 </div>
               </div>
 
+              {hasSampleFindings && (
+                <p className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
+                  Preloaded findings below are <strong className="text-[var(--text-primary)]">sample data</strong> for {activeCase.tagId}. Attach or capture a photo to draft new camera observations.
+                </p>
+              )}
+
               <div className="divide-y divide-[var(--border-hairline)] border-t border-b border-[var(--border-hairline)]">
                 {zoneObs.length === 0 ? (
                   <p className="py-5 text-xs text-[var(--text-muted)]">
@@ -716,6 +734,11 @@ export default function SpatialFieldStudio() {
                               {obs.label}
                             </span>
                             <ProvenanceBadge source={obs.source} verified={obs.verified} />
+                            {isSampleObs(obs.id) && (
+                              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10px] font-mono-nums uppercase tracking-wide text-[var(--text-muted)]">
+                                Sample data
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-[var(--text-secondary)] pl-4 break-words [overflow-wrap:anywhere]">
                             {obs.notes}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl from "maplibre-gl";
 import type { Hospital, LocationState } from "@/lib/sanjay-types";
 
@@ -323,7 +323,197 @@ function build3DTagElement(
   return wrap;
 }
 
-export function OpsMap({
+function checkWebGLSupport(): boolean {
+  if (typeof window === "undefined" || typeof document === "undefined") return false;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext("experimental-webgl");
+    return Boolean(gl);
+  } catch {
+    return false;
+  }
+}
+
+class MapErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { fallback: ReactNode; children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+  componentDidCatch() {
+    // Gracefully degrade to tactical list fallback without crashing parent route
+  }
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
+
+function OpsMapFallback({
+  location,
+  hospitals,
+  assignedHospitalId,
+  recommendedHospitalId,
+  allTags,
+  selectedTagId,
+  onSelectTag,
+  hasFloatingPanels = false,
+}: Pick<
+  OpsMapProps,
+  | "location"
+  | "hospitals"
+  | "assignedHospitalId"
+  | "recommendedHospitalId"
+  | "allTags"
+  | "selectedTagId"
+  | "onSelectTag"
+  | "hasFloatingPanels"
+>) {
+  const sourceLabel =
+    location.source === "AUTO_GPS"
+      ? "Live GPS"
+      : location.source === "DEMO_LOCATION"
+        ? "Demo coordinates"
+        : location.source === "VOICE_LANDMARK"
+          ? "Voice landmark"
+          : "Manual pin";
+
+  const sortedHospitals = [...hospitals].sort(
+    (a, b) => a.etaMinutes + (a.trafficDelayMin ?? 0) - (b.etaMinutes + (b.trafficDelayMin ?? 0))
+  );
+
+  return (
+    <div
+      data-testid="ops-map-fallback"
+      className={`h-full w-full min-h-[260px] overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] ${
+        hasFloatingPanels ? "px-4 pt-20 pb-28 lg:px-[332px]" : "p-4"
+      }`}
+    >
+      <div className="max-w-3xl mx-auto space-y-4">
+        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)]/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-ops)]">
+              2D Tactical List View · Kanpur
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Map rendering unavailable in this browser (WebGL disabled). All dispatch and ER controls remain active.
+            </p>
+          </div>
+          <span className="rounded-full border border-[var(--border-hairline)] px-2.5 py-0.5 text-[10px] font-mono-nums text-[var(--text-secondary)]">
+            {sourceLabel}
+          </span>
+        </div>
+
+        {allTags && allTags.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Active Tags ({allTags.length})
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {allTags.map((t) => {
+                const selected = t.id === selectedTagId;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onSelectTag?.(t.id)}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? "border-[var(--accent-ops-fill)] bg-[var(--accent-ops-soft)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)]/70 hover:bg-[var(--bg-subtle)]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-nums text-xs font-semibold">{t.label}</span>
+                      <span className="text-[10px] font-mono-nums text-[var(--text-muted)]">
+                        {t.stage} · {t.etaLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                      {t.landmark}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Nearby Hospitals · Simulated Traffic ({sortedHospitals.length})
+          </h3>
+          <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-elevated)]/70 overflow-hidden">
+            {sortedHospitals.map((h) => {
+              const effEta = h.etaMinutes + (h.trafficDelayMin ?? 0);
+              const isAssigned = h.id === assignedHospitalId;
+              const isRec = !assignedHospitalId && h.id === recommendedHospitalId;
+              const badge =
+                h.status === "DECLINED"
+                  ? "Declined"
+                  : h.icuFull || h.traumaBeds <= 0
+                    ? "Full"
+                    : isAssigned
+                      ? h.status === "ACCEPTED"
+                        ? "Accepted"
+                        : "Assigned"
+                      : isRec
+                        ? "Recommended"
+                        : "Open";
+              return (
+                <div key={h.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold truncate">{h.shortName}</p>
+                    <p className="text-[11px] text-[var(--text-muted)] truncate">
+                      {h.corridorName ?? "Kanpur"} · {h.trafficStatus ?? "CLEAR"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono-nums">
+                    <span className="text-[var(--text-secondary)]">{h.traumaBeds}b</span>
+                    <span className="text-[var(--text-primary)] font-semibold">{effEta}m</span>
+                    <span className="rounded-full border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                      {badge}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function OpsMap(props: OpsMapProps) {
+  const fallback = (
+    <OpsMapFallback
+      location={props.location}
+      hospitals={props.hospitals}
+      assignedHospitalId={props.assignedHospitalId}
+      recommendedHospitalId={props.recommendedHospitalId}
+      allTags={props.allTags}
+      selectedTagId={props.selectedTagId}
+      onSelectTag={props.onSelectTag}
+      hasFloatingPanels={props.hasFloatingPanels}
+    />
+  );
+
+  return (
+    <MapErrorBoundary fallback={fallback}>
+      <OpsMapInner {...props} fallback={fallback} />
+    </MapErrorBoundary>
+  );
+}
+
+function OpsMapInner({
   tagId = "SJ-042",
   location,
   hospitals,
@@ -337,7 +527,9 @@ export function OpsMap({
   selectedTagId,
   onSelectTag,
   onDropPin,
-}: OpsMapProps) {
+  fallback,
+}: OpsMapProps & { fallback: ReactNode }) {
+  const [webglFailed, setWebglFailed] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -360,16 +552,43 @@ export function OpsMap({
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: initialStyleRef.current,
-      center: [location.lng, location.lat],
-      zoom: viewMode === "overview" ? 14.3 : viewMode === "focus" ? 15.6 : 13.9,
-      pitch: viewMode === "overview" ? 56 : viewMode === "focus" ? 62 : 0,
-      bearing: viewMode === "overview" ? -18 : viewMode === "focus" ? -26 : 0,
-      maxPitch: 75,
-      attributionControl: false,
+    if (!checkWebGLSupport()) {
+      setWebglFailed(true);
+      return;
+    }
+
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: initialStyleRef.current,
+        center: [location.lng, location.lat],
+        zoom: viewMode === "overview" ? 14.3 : viewMode === "focus" ? 15.6 : 13.9,
+        pitch: viewMode === "overview" ? 56 : viewMode === "focus" ? 62 : 0,
+        bearing: viewMode === "overview" ? -18 : viewMode === "focus" ? -26 : 0,
+        maxPitch: 75,
+        attributionControl: false,
+      });
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+
+    const onContextLost = () => {
+      setWebglFailed(true);
+    };
+    try {
+      map.getCanvas().addEventListener("webglcontextlost", onContextLost, false);
+    } catch {
+      // ignore if canvas unavailable
+    }
+    map.on("error", (ev) => {
+      const msg = String((ev as { error?: { message?: string } })?.error?.message ?? "").toLowerCase();
+      if (msg.includes("webgl") || msg.includes("context")) {
+        setWebglFailed(true);
+      }
     });
+
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
 
     map.on("click", (e) => {
@@ -404,16 +623,29 @@ export function OpsMap({
     });
 
     const ro = new ResizeObserver(() => {
-      map.resize();
+      try {
+        map.resize();
+      } catch {
+        // ignore resize after teardown
+      }
     });
     ro.observe(containerRef.current);
 
     mapRef.current = map;
     return () => {
       ro.disconnect();
+      try {
+        map.getCanvas().removeEventListener("webglcontextlost", onContextLost, false);
+      } catch {
+        // ignore
+      }
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
-      map.remove();
+      try {
+        map.remove();
+      } catch {
+        // ignore teardown error
+      }
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -722,6 +954,10 @@ export function OpsMap({
     allTags,
     selectedTagId,
   ]);
+
+  if (webglFailed) {
+    return fallback;
+  }
 
   return (
     <div className="relative h-full w-full min-h-[260px] bg-[var(--bg-canvas)]">

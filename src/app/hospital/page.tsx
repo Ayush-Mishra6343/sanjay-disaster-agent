@@ -58,6 +58,7 @@ export default function SpatialHospitalErPage() {
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
   const [badgeInput, setBadgeInput] = useState("");
   const [qrInput, setQrInput] = useState("");
+  const [qrVerifying, setQrVerifying] = useState(false);
   const [scanResult, setScanResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
@@ -73,7 +74,7 @@ export default function SpatialHospitalErPage() {
       : activeCase.status !== "ACCEPTED" && activeCase.status !== "RE_ACKNOWLEDGED"
       ? "Hospital must accept this request before QR arrival verification."
       : null;
-  const qrDisabled = qrBlockedReason !== null;
+  const qrDisabled = qrBlockedReason !== null || qrVerifying;
 
   const assignedHosp = hospitals.find((h) => h.id === activeCase.assignedHospitalId);
   const recommendedHosp = hospitals.find((h) => h.id === activeCase.recommendedHospitalId);
@@ -98,15 +99,22 @@ export default function SpatialHospitalErPage() {
     setVaultUnlocked(true);
   };
 
-  const handleScan = (value: string) => {
-    if (qrDisabled) {
-      setScanResult({ ok: false, message: qrBlockedReason });
+  const handleScan = async (value: string) => {
+    if (qrBlockedReason !== null || qrVerifying) {
+      if (qrBlockedReason) {
+        setScanResult({ ok: false, message: qrBlockedReason });
+      }
       return;
     }
-    const res = scanQrArrival(value, "ER Desk — Nurse Priya");
-    setScanResult(res);
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate(res.ok ? [40] : [70, 40, 70]);
+    setQrVerifying(true);
+    try {
+      const res = await scanQrArrival(value, "ER Desk — Nurse Priya");
+      setScanResult(res);
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate(res.ok ? [40] : [70, 40, 70]);
+      }
+    } finally {
+      setQrVerifying(false);
     }
   };
 
@@ -484,7 +492,7 @@ export default function SpatialHospitalErPage() {
                         disabled={qrDisabled}
                         aria-label="Scanned QR tag value"
                         onChange={(e) => setQrInput(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && !qrDisabled && handleScan(qrInput)}
+                        onKeyDown={(e) => e.key === "Enter" && !qrDisabled && void handleScan(qrInput)}
                         placeholder={`Paste QR payload (e.g. ${activeCase.tagId})`}
                         className="flex-1 min-w-[200px] h-9 rounded-lg bg-transparent border border-[var(--border-hairline)] px-3 font-mono-nums text-xs uppercase focus:outline-none focus:ring-2 focus:ring-[var(--accent-ops-fill)] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
@@ -493,9 +501,9 @@ export default function SpatialHospitalErPage() {
                         size="sm"
                         disabled={qrDisabled}
                         className="h-9 rounded-lg px-4"
-                        onClick={() => handleScan(qrInput)}
+                        onClick={() => void handleScan(qrInput)}
                       >
-                        Verify
+                        {qrVerifying ? "Verifying…" : "Verify"}
                       </Button>
                     </div>
 
@@ -504,7 +512,7 @@ export default function SpatialHospitalErPage() {
                       <button
                         type="button"
                         disabled={qrDisabled}
-                        onClick={() => handleScan("SJ-999|YELLOW")}
+                        onClick={() => void handleScan("SJ-999|YELLOW")}
                         className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-red)] hover:border-[var(--triage-red-border)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <XCircle className="h-3 w-3" />
@@ -514,7 +522,7 @@ export default function SpatialHospitalErPage() {
                         type="button"
                         disabled={qrDisabled}
                         onClick={() =>
-                          handleScan(
+                          void handleScan(
                             `${activeCase.tagId}|${activeCase.triage ?? "UNASSIGNED"}`
                           )
                         }
