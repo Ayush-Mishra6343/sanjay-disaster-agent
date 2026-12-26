@@ -2,7 +2,7 @@
 
 > **AI-assisted, human-verified field triage, hospital rerouting, and QR arrival confirmation for mass-casualty response — built with offline-first resilience and bilingual Hindi/English voice.**
 
-- **Live Deployment:** `<add Vercel URL>`
+- **Live Deployment:** https://sanjay-disaster-agent.vercel.app
 - **Demo Corridor:** Central Kanpur (5 real OpenStreetMap-verified hospitals)
 - **Status:** Hackathon MVP hardened with PR #1 evaluator review fixes
 
