@@ -125,8 +125,8 @@ export default function SystemHealthPage() {
           <div>
             <h1 className="text-xl font-bold tracking-tight">System Health & Agent Orchestrator</h1>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Drop API keys into <code className="font-mono-nums">.env.local</code> and refresh to
-              activate live Gemini, Sarvam, and Supabase connections.
+              Live status of SANJAY&apos;s vision, multilingual voice, real-time sync, routing, and
+              safety guards.
             </p>
           </div>
           <Button

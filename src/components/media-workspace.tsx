@@ -793,7 +793,7 @@ export function MediaWorkspace({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)] px-0.5">
                       <span>1-click Vision demo illustrations</span>
-                      <span>Runs live Gemini Vision</span>
+                      <span>DRISHTI · live analysis</span>
                     </div>
                     <div className="grid grid-cols-1 gap-2">
                       {SAMPLE_CASUALTIES.map((sample) => (

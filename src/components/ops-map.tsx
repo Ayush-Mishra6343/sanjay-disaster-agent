@@ -779,14 +779,20 @@ function OpsMapInner({
         ? "reroute"
         : "hospital";
 
-      el.style.cssText = `display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;background:${bg};color:#f8fafc;font-family:var(--font-sans),sans-serif;font-size:11px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.2);white-space:nowrap;`;
+      el.style.cssText = `display:inline-flex;align-items:center;gap:${hasFloatingPanels ? "5px" : "4px"};padding:${hasFloatingPanels ? "4px 9px" : "2px 6px"};border-radius:999px;background:${bg};color:#f8fafc;font-family:var(--font-sans),sans-serif;font-size:${hasFloatingPanels ? "11px" : "9.5px"};font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.2);white-space:nowrap;`;
       const iconSpan = document.createElement("span");
       iconSpan.innerHTML = buildIconSvg(iconKind);
       iconSpan.style.display = "inline-flex";
       const labelSpan = document.createElement("span");
       const effEta = h.etaMinutes + (h.trafficDelayMin ?? 0);
       const compactName = h.shortName.replace(" Hospital", "").replace(" Hosp", "");
-      labelSpan.textContent = isDeclined
+      labelSpan.textContent = !hasFloatingPanels
+        ? isDeclined
+          ? `${compactName} · Full`
+          : h.trafficStatus === "BLOCKED"
+          ? `${compactName} · Blk`
+          : `${compactName} ${effEta}m`
+        : isDeclined
         ? `${compactName} · Full`
         : h.trafficStatus === "BLOCKED"
         ? `${compactName} · Blocked`
@@ -949,8 +955,8 @@ function OpsMapInner({
           map.fitBounds(bounds, {
             padding: applyPad
               ? { top: 110, bottom: 155, left: 265, right: 365 }
-              : { top: 56, bottom: 64, left: 40, right: 40 },
-            maxZoom: 14.2,
+              : { top: 44, bottom: 52, left: 32, right: 32 },
+            maxZoom: applyPad ? 14.2 : 12.6,
             pitch: 0,
             bearing: 0,
             duration: 650,

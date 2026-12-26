@@ -359,10 +359,15 @@ export default function SpatialCommandHome() {
                   ? "Blk"
                   : `${effectiveEta(hosp)}m`
                 : "—";
-              const shortLabel =
-                c.personProfile?.summaryLine?.split("·")[0]?.trim() ||
-                c.clinicalObservations[0]?.label ||
-                c.location.landmark.split(/[,(]/)[0].trim();
+              const shortLabel = (() => {
+                const obs = c.clinicalObservations[0]?.label;
+                if (obs) {
+                  return obs.replace(/^Visible\s+/i, "").replace(/^Suspected\s+/i, "");
+                }
+                const build = c.personProfile?.apparentBuild;
+                if (build) return build;
+                return c.location.landmark.split(/[,(]/)[0].trim();
+              })();
               return (
                 <button
                   key={c.tagId}
