@@ -101,13 +101,7 @@
   - *Every rescue deserves a record.*
   - `https://sanjay-disaster-agent.vercel.app`
 - **VOICEOVER (slow, calm, human — hold `3s` on final card):**
-  > "An hour ago, someone was pulled from the rubble without a name, without a voice, and without a single person knowing where they were. *(Soft pause.)* Tonight, they have a bed. Their doctors saw the warning before the doors opened. And their family knows exactly where to go. *(Pause.)* **SANJAY** — because every life pulled from the chaos deserves to be found."
+  > "An hour ago, someone was pulled from the rubble without a name, without a voice, and without a single person knowing where they were. *(Soft pause.)* Tonight, they have a bed. Their doctors saw the warning before the doors opened. *(Pause.)* When the ground shakes and names disappear, **SANJAY** makes sure no survivor stays invisible — and no family searches in the dark."
 
 **[TINY END-CARD TECHNICAL DISCLOSURE]:**  
 *B-roll stylized/illustrated · Live stack: Google Gemini, Sarvam AI, MapLibre GL, OSRM, Supabase & offline jsQR · Hospital bed & traffic feeds simulated.*
-
----
-
-## 2 Alternate Closing Lines (Pick Your Favorite After Review)
-- **Option A (Short & punchy):** *"We may not know their name yet. Tonight, that won't stop them from being saved — or found."*
-- **Option B (Warmer & family-first):** *"When the ground shakes and names disappear, SANJAY makes sure no survivor stays invisible — and no family searches in the dark."*
