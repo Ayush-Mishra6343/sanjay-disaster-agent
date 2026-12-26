@@ -1,5 +1,19 @@
-const CACHE_NAME = "sanjay-shell-v2";
+const CACHE_NAME = "sanjay-shell-v3";
+const TILE_CACHE_NAME = "sanjay-tiles-v1";
+const MAX_CACHED_TILES = 120;
 const APP_SHELL_ROUTES = ["/", "/field", "/hospital", "/family", "/tag", "/health", "/manifest.json"];
+
+async function trimTileCache() {
+  try {
+    const cache = await caches.open(TILE_CACHE_NAME);
+    const keys = await cache.keys();
+    if (keys.length > MAX_CACHED_TILES) {
+      await Promise.all(keys.slice(0, keys.length - MAX_CACHED_TILES).map((k) => cache.delete(k)));
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -48,6 +62,29 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
+
+  // Stale-while-revalidate caching for CartoDB map tiles (keeps Kanpur 3D map usable offline once visited!)
+  const isMapTile =
+    url.hostname.endsWith("basemaps.cartocdn.com") ||
+    url.hostname.endsWith("cartocdn.com");
+  if (isMapTile) {
+    event.respondWith(
+      caches.open(TILE_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        const networkPromise = fetch(request)
+          .then((res) => {
+            if (res && res.ok) {
+              void cache.put(request, res.clone()).then(trimTileCache);
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || networkPromise;
+      })
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
 
   // Never cache clinical, AI, voice, vision, or agent API calls.

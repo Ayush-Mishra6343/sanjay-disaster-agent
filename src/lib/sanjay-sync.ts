@@ -69,11 +69,30 @@ export interface LiveStateEnvelope {
 }
 
 export function redactCasesForBroadcast(cases: RescueCase[]): RedactedRescueCase[] {
-  return cases.map(({ idTraits: _t, idAuditLog: _a, photoThumb: _p, ...clinical }) => {
-    void _t;
+  return cases.map(({ idTraits, idAuditLog: _a, photoThumb: _p, ...clinical }) => {
     void _a;
     void _p;
-    return clinical;
+    // Derive coarse non-PII descriptor words so remote /family can find leads WITHOUT leaking Restricted ID Vault records
+    const tokenSet = new Set<string>(clinical.publicMatchTokens ?? []);
+    for (const t of idTraits) {
+      tokenSet.add(t.category.toLowerCase());
+      const words = `${t.description} ${t.color}`
+        .toLowerCase()
+        .split(/[^a-z0-9\u0900-\u097F]+/)
+        .filter((w) => w.length >= 3);
+      for (const w of words.slice(0, 6)) tokenSet.add(w);
+    }
+    if (clinical.personProfile?.summaryLine) {
+      const pWords = clinical.personProfile.summaryLine
+        .toLowerCase()
+        .split(/[^a-z0-9\u0900-\u097F]+/)
+        .filter((w) => w.length >= 3);
+      for (const w of pWords.slice(0, 10)) tokenSet.add(w);
+    }
+    return {
+      ...clinical,
+      publicMatchTokens: Array.from(tokenSet).slice(0, 28),
+    };
   });
 }
 

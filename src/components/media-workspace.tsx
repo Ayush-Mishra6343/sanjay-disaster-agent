@@ -39,7 +39,7 @@ interface MediaWorkspaceProps {
     suggestedTriage: Exclude<TriageLevel, null> | null;
     triageReason?: string | null;
     photoThumb?: string | null;
-    observations: { bodyZone: BodyZoneId; label: string; severityFlag: "RED_FLAG" | "CAUTION" | "INFO"; notes: string }[];
+    observations: { bodyZone: BodyZoneId; label: string; severityFlag: "RED_FLAG" | "CAUTION" | "INFO"; notes: string; box?: [number, number, number, number] }[];
     idTraits: { category: IdTrait["category"]; bodyZone: BodyZoneId; description: string; color: string; conditionNote?: string }[];
     sourceLabel: string;
   }) => void;
@@ -645,6 +645,45 @@ export function MediaWorkspace({
                         analyzing && "opacity-70"
                       )}
                     />
+                    {/* Real Gemini Vision bounding boxes (persist via clinicalObservations, clickable to zoom BodyMap!) */}
+                    {!analyzing &&
+                      observations
+                        .filter((o) => Array.isArray(o.box) && o.box.length === 4)
+                        .map((o) => {
+                          const [ymin, xmin, ymax, xmax] = o.box!;
+                          const top = Math.max(0, Math.min(98, ymin / 10));
+                          const left = Math.max(0, Math.min(98, xmin / 10));
+                          const height = Math.max(4, Math.min(100 - top, (ymax - ymin) / 10));
+                          const width = Math.max(4, Math.min(100 - left, (xmax - xmin) / 10));
+                          const color =
+                            o.severityFlag === "RED_FLAG"
+                              ? "border-[#ef4444] bg-[#ef4444]/15"
+                              : o.severityFlag === "CAUTION"
+                              ? "border-[#f59e0b] bg-[#f59e0b]/15"
+                              : "border-sky-400 bg-sky-400/15";
+                          return (
+                            <button
+                              key={`box-${o.id}`}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectZone(o.bodyZone);
+                                setMode("bodymap");
+                              }}
+                              style={{ top: `${top}%`, left: `${left}%`, width: `${width}%`, height: `${height}%` }}
+                              className={cn(
+                                "absolute rounded-md border-2 transition-colors hover:bg-white/10 cursor-pointer",
+                                color
+                              )}
+                              title={`${o.label} — click to inspect on BodyMap`}
+                              aria-label={`Inspect ${o.label} on body map`}
+                            >
+                              <span className="absolute -top-5 left-0 whitespace-nowrap rounded bg-zinc-950/90 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow">
+                                {o.label.slice(0, 26)}
+                              </span>
+                            </button>
+                          );
+                        })}
                     {analyzing && (
                       <div
                         className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/35 backdrop-blur-[2px]"

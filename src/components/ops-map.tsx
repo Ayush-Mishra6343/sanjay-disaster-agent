@@ -613,8 +613,8 @@ export function OpsMap({
           layout: { "line-join": "round", "line-cap": "round" },
           paint: {
             "line-color": trafficColor,
-            "line-width": 12,
-            "line-opacity": 0.25,
+            "line-width": 14,
+            "line-opacity": 0.28,
             "line-blur": 4,
           },
         });
@@ -625,8 +625,8 @@ export function OpsMap({
           layout: { "line-join": "round", "line-cap": "round" },
           paint: {
             "line-color": trafficColor,
-            "line-width": 3.5,
-            "line-opacity": 0.96,
+            "line-width": 4.5,
+            "line-opacity": 0.98,
             "line-dasharray":
               target.trafficStatus === "BLOCKED" || target.trafficStatus === "HEAVY"
                 ? [2, 1.5]

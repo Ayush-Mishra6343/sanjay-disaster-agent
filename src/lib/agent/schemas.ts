@@ -127,6 +127,14 @@ export const VisionResponseSchema = z.object({
         label: z.string().min(1).max(120),
         severityFlag: z.enum(["RED_FLAG", "CAUTION", "INFO"]),
         notes: z.string().max(220),
+        box: z
+          .tuple([
+            z.number().min(0).max(1000),
+            z.number().min(0).max(1000),
+            z.number().min(0).max(1000),
+            z.number().min(0).max(1000),
+          ])
+          .optional(),
       })
     )
     .max(6)

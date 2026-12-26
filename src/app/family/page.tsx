@@ -130,15 +130,26 @@ export default function FamilyReunificationPage() {
         const clothingProfileHits = tokens.filter((tok) =>
           tokenMatchesText(clothingProfileHay, tok)
         ).length;
-        const profileHitCount = nonClothingProfileHits + clothingProfileHits;
+        // Cross-device redacted broadcast match tokens (no PII/landmark/photo leak!)
+        const publicTokenHay = (c.publicMatchTokens ?? []).join(" ");
+        const publicTokenHits =
+          traitHits.length === 0
+            ? tokens.filter((tok) => tokenMatchesText(publicTokenHay, tok)).length
+            : 0;
+        const profileHitCount = nonClothingProfileHits + clothingProfileHits + publicTokenHits;
         const durableCount = traitHits.filter((t) => DURABLE_CATEGORIES.has(t.category)).length;
-        const rawRank = durableCount * 10 + traitHits.length * 3 + profileHitCount;
+        const publicDurableHit =
+          traitHits.length === 0 &&
+          ["tattoo", "scar", "birthmark", "watch", "jewelry"].some(
+            (cat) => (c.publicMatchTokens ?? []).includes(cat) && tokens.some((tok) => tokenMatchesText(publicTokenHay, tok))
+          );
+        const rawRank = durableCount * 10 + (publicDurableHit ? 6 : 0) + traitHits.length * 3 + profileHitCount;
         const onlyClothingTraits =
           traitHits.length > 0 && traitHits.every((t) => t.category === "clothing");
         const onlyClothingProfile =
-          traitHits.length === 0 && clothingProfileHits > 0 && nonClothingProfileHits === 0;
+          traitHits.length === 0 && clothingProfileHits > 0 && nonClothingProfileHits === 0 && !publicDurableHit;
         const tier: MatchTier =
-          durableCount > 0
+          durableCount > 0 || publicDurableHit
             ? "strong"
             : onlyClothingTraits || onlyClothingProfile
             ? "clothing"

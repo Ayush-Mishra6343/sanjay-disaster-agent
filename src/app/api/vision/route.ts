@@ -46,8 +46,9 @@ Return strict JSON:
   "suggestedTriage": "RED|AMBER|GREEN",
   "triageReason": "max 12 words e.g. Visible head/face bleeding; appears unresponsive",
   "observations": [
-    { "bodyZone": "head|neck|chest|abdomen|pelvis|left-shoulder|right-shoulder|left-forearm|right-forearm|left-hand|right-hand|left-thigh|right-thigh|left-shin|right-shin|upper-back|lower-back", "label": "short unique title", "severityFlag": "RED_FLAG|CAUTION|INFO", "notes": "1 concise sentence" }
+    { "bodyZone": "head|neck|chest|abdomen|pelvis|left-shoulder|right-shoulder|left-forearm|right-forearm|left-hand|right-hand|left-thigh|right-thigh|left-shin|right-shin|upper-back|lower-back", "label": "short unique title", "severityFlag": "RED_FLAG|CAUTION|INFO", "notes": "1 concise sentence", "box": [ymin, xmin, ymax, xmax] }
   ],
+  Note: "box" is normalized 0..1000 coordinates framing the visible wound/fluid mark on the image (omit if unsure).
   "idTraits": [
     { "category": "appearance|clothing|tattoo|scar|birthmark|watch|jewelry", "bodyZone": "same enum", "description": "short objective clue", "color": "color", "conditionNote": "optional e.g. bloodstained / muddy" }
   ]

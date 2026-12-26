@@ -201,6 +201,7 @@ export default function SpatialFieldStudio() {
       label: string;
       severityFlag: "RED_FLAG" | "CAUTION" | "INFO";
       notes: string;
+      box?: [number, number, number, number];
     }[];
     photoThumb?: string | null;
     idTraits: {

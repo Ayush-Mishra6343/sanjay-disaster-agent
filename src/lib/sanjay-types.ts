@@ -75,6 +75,8 @@ export interface ClinicalObservation {
   verifiedBy?: string;
   timestamp: string;
   alertVersion: number;
+  /** Optional normalized Vision bounding box [ymin, xmin, ymax, xmax] in 0..1000 space */
+  box?: [number, number, number, number];
 }
 
 export interface IdTrait {
@@ -193,6 +195,8 @@ export interface RescueCase {
   location: LocationState;
   personProfile?: PersonProfile | null;
   photoThumb?: string | null;
+  /** Coarse non-PII descriptor tokens safe for cross-device Family lead matching (never photos/landmarks/names) */
+  publicMatchTokens?: string[];
   clinicalObservations: ClinicalObservation[];
   idTraits: IdTrait[];
   idAuditLog: IdAccessAudit[];
