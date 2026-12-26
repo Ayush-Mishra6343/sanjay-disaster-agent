@@ -14,6 +14,7 @@ import {
 import { geminiFetchWithFailover, isGeminiConfigured } from "@/lib/security/gemini-keys";
 import { BODY_ZONES, type BodyZoneId } from "@/lib/sanjay-types";
 
+export const preferredRegion = "bom1";
 export const maxDuration = 30;
 
 const BODY_ZONE_VALUES = BODY_ZONES.map((z) => z.id) as [BodyZoneId, ...BodyZoneId[]];

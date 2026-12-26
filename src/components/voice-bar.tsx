@@ -45,7 +45,8 @@ const ALLOWED_NAV_ROUTES = new Set(["/", "/field", "/hospital", "/family", "/tag
 
 const VAD_SPEECH_RMS = 0.032;
 const VAD_SILENCE_RMS = 0.022;
-const VAD_SILENCE_MS = 1600;
+const VAD_SILENCE_MS = 1200;
+const STT_CLIENT_TIMEOUT_MS = 10_000;
 const UNDO_WINDOW_SECONDS = 8;
 
 function detectBodyZone(lower: string): BodyZoneId {
@@ -156,6 +157,8 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const sttAbortRef = useRef<AbortController | null>(null);
+  const stopFiredRef = useRef(false);
   const langRef = useRef(lang);
   langRef.current = lang;
   const busyRef = useRef(busy);
@@ -227,6 +230,12 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     return () => {
       stopAudioMeter();
       stopSpeaking();
+      try {
+        sttAbortRef.current?.abort();
+        sttAbortRef.current = null;
+      } catch {
+        // ignore
+      }
       try {
         if (mediaRef.current && mediaRef.current.state !== "inactive") {
           mediaRef.current.stop();
@@ -606,19 +615,58 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     }
   };
 
+  // Hard safety watchdog: never let "Transcribing..." spin forever if MediaRecorder stalls
+  useEffect(() => {
+    if (phase !== "transcribing") return;
+    const id = window.setTimeout(() => {
+      if (sttAbortRef.current) {
+        sttAbortRef.current.abort();
+        sttAbortRef.current = null;
+      }
+      setPhase("idle");
+      toast.error("Transcription timed out — please tap Speak again or type below.");
+    }, STT_CLIENT_TIMEOUT_MS + 1500);
+    return () => window.clearTimeout(id);
+  }, [phase]);
+
   const toggleMic = async () => {
     // Barge-in: tapping Speak immediately stops ongoing TTS playback
     stopSpeaking();
 
-    if (listening) {
-      vibrate([25]);
+    // Allow canceling a slow/stuck transcription instead of overlapping a second mic session
+    if (transcribing) {
       try {
-        mediaRef.current?.stop();
+        sttAbortRef.current?.abort();
+        sttAbortRef.current = null;
       } catch {
         // ignore
       }
+      setPhase("idle");
+      toast.info("Transcription cancelled.");
+      return;
+    }
+
+    if (listening) {
+      vibrate([25]);
+      const mr = mediaRef.current;
       stopAudioMeter();
-      setPhase("transcribing");
+      if (mr && mr.state === "recording" && !stopFiredRef.current) {
+        try {
+          if (typeof mr.requestData === "function") mr.requestData();
+        } catch {
+          // ignore
+        }
+        try {
+          mr.stop();
+        } catch {
+          setPhase("idle");
+          return;
+        }
+        setPhase("transcribing");
+      } else if (!stopFiredRef.current) {
+        // Recorder already ended before onstop could set state — don't hang in transcribing
+        setPhase("idle");
+      }
       return;
     }
 
@@ -637,19 +685,27 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           : typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/mp4")
           ? "audio/mp4"
           : "";
-      const mr = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      // 32 kbps Opus gives crisp wideband speech at ~1/4 Chrome's default 128 kbps size for faster uploads
+      const mr = mimeType
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 })
+        : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
       const ext = (mr.mimeType || mimeType).includes("mp4") ? "mp4" : "webm";
 
       chunksRef.current = [];
+      stopFiredRef.current = false;
       mr.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
       mr.onstop = async () => {
+        if (stopFiredRef.current) return;
+        stopFiredRef.current = true;
         stopAudioMeter();
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
+        mediaRef.current = null;
         const baseMime = (mr.mimeType || "audio/webm").toLowerCase().split(";")[0].trim() || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: baseMime });
+        chunksRef.current = [];
         if (blob.size < 256) {
           setPhase("idle");
           toast.info("Audio too short — speak clearly, then tap Stop.");
@@ -657,10 +713,20 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         }
         const form = new FormData();
         form.append("file", blob, `utterance.${ext}`);
-        form.append("language_code", langRef.current);
+        // Let Sarvam saaras:v4 auto-detect spoken Hindi/English/Hinglish while keeping reply toggle independent
+        form.append("language_code", "unknown");
         setPhase("transcribing");
+
+        const controller = new AbortController();
+        sttAbortRef.current = controller;
+        const timeoutId = window.setTimeout(() => controller.abort(), STT_CLIENT_TIMEOUT_MS);
+
         try {
-          const res = await fetch("/api/voice/stt", { method: "POST", body: form });
+          const res = await fetch("/api/voice/stt", {
+            method: "POST",
+            body: form,
+            signal: controller.signal,
+          });
           const data = (await res.json().catch(() => ({}))) as {
             transcript?: string;
             configured?: boolean;
@@ -689,9 +755,19 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             setPhase("idle");
             toast.info("No speech heard — check mic input or speak closer.");
           }
-        } catch {
+        } catch (err) {
+          const aborted = err instanceof DOMException && err.name === "AbortError";
           setPhase("idle");
-          toast.error("Voice service unreachable — type or tap a quick prompt.");
+          if (aborted) {
+            toast.error("Speech recognition timed out — tap Speak again or type below.");
+          } else {
+            toast.error("Voice service unreachable — type or tap a quick prompt.");
+          }
+        } finally {
+          window.clearTimeout(timeoutId);
+          if (sttAbortRef.current === controller) {
+            sttAbortRef.current = null;
+          }
         }
       };
 
@@ -909,7 +985,14 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         <button
           type="button"
           onClick={toggleMic}
-          aria-label={listening ? "Stop recording" : "Speak to SANJAY"}
+          aria-label={
+            listening
+              ? "Stop recording"
+              : transcribing
+              ? "Cancel transcription"
+              : "Speak to SANJAY"
+          }
+          title={transcribing ? "Click to cancel transcription" : undefined}
           className={cn(
             "h-9 rounded-xl px-3 inline-flex items-center gap-1.5 text-xs font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] cursor-pointer shrink-0",
             listening

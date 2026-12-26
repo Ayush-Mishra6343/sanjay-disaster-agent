@@ -3,6 +3,9 @@ import { enforceRateLimit, secureJson } from "@/lib/security/rate-limit";
 import { sanitizeUserText } from "@/lib/security/safety-guards";
 import { SARVAM_KEYTERMS } from "@/lib/sanjay-types";
 
+export const preferredRegion = "bom1";
+export const maxDuration = 20;
+
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB safety cap
 const ALLOWED_MIME_PREFIXES = ["audio/", "video/webm"];
 
@@ -67,6 +70,7 @@ export async function POST(req: NextRequest) {
     const ext = extFromMime(cleanMime);
     const keyterms = SARVAM_KEYTERMS.slice(0, 50).map((t) => t.slice(0, 64));
 
+    const startedAt = Date.now();
     let lastStatus = 502;
     let lastDetail = "";
 
@@ -84,7 +88,7 @@ export async function POST(req: NextRequest) {
         method: "POST",
         headers: { "api-subscription-key": apiKey },
         body,
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(7_000),
       });
 
       const data = await upstream.json().catch(() => ({}));
@@ -95,6 +99,7 @@ export async function POST(req: NextRequest) {
           model: "saaras:v4",
           mode: "codemix",
           configured: true,
+          latencyMs: Date.now() - startedAt,
         });
       }
 

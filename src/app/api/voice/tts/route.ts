@@ -6,6 +6,9 @@ import {
 } from "@/lib/security/rate-limit";
 import { sanitizeUserText } from "@/lib/security/safety-guards";
 
+export const preferredRegion = "bom1";
+export const maxDuration = 20;
+
 const SUPPORTED_LANGS = new Set([
   "hi-IN",
   "en-IN",
@@ -86,7 +89,7 @@ export async function POST(req: NextRequest) {
           enable_preprocessing: true,
           pace: 1.05,
         }),
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(7_000),
       });
 
       const data = await upstream.json().catch(() => ({}));
