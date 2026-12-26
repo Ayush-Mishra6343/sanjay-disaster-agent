@@ -1,0 +1,524 @@
+"use client";
+
+import { useState, useMemo } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  CheckCircle2,
+  XCircle,
+  ShieldAlert,
+  Lock,
+  QrCode,
+  User,
+  AlertTriangle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { QrScanner } from "@/components/qr-scanner";
+import { BodyMap } from "@/components/body-map";
+import { OpsMap } from "@/components/ops-map";
+import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
+import type { BodyZoneId, Hospital, TrafficStatus } from "@/lib/sanjay-types";
+import { cn } from "@/lib/utils";
+
+function trafficMeta(status: TrafficStatus = "CLEAR", delay = 0) {
+  switch (status) {
+    case "BLOCKED":
+      return { label: "Blocked", dot: "bg-[#dc2626]", text: "text-[var(--triage-red)]" };
+    case "HEAVY":
+      return { label: `Heavy +${delay}m`, dot: "bg-[#ea580c]", text: "text-[#f97316]" };
+    case "MODERATE":
+      return { label: `Slow +${delay}m`, dot: "bg-[#d97706]", text: "text-[var(--triage-amber)]" };
+    default:
+      return { label: "Clear", dot: "bg-[#10b981]", text: "text-[var(--triage-green)]" };
+  }
+}
+
+export default function SpatialHospitalErPage() {
+  const {
+    activeCase,
+    cases,
+    selectCase,
+    hospitals,
+    darkMode,
+    hospitalAccept,
+    hospitalDecline,
+    cycleHospitalTraffic,
+    approveReroute,
+    hospitalAcknowledgeUpdate,
+    scanQrArrival,
+    logIdVaultAccess,
+  } = useSanjay();
+
+  const [tab, setTab] = useState<"qr" | "body" | "vault">("qr");
+  const [selectedZone, setSelectedZone] = useState<BodyZoneId | null>(null);
+  const [vaultUnlocked, setVaultUnlocked] = useState(false);
+  const [badgeInput, setBadgeInput] = useState("");
+  const [qrInput, setQrInput] = useState("");
+  const [scanResult, setScanResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const assignedHosp = hospitals.find((h) => h.id === activeCase.assignedHospitalId);
+  const recommendedHosp = hospitals.find((h) => h.id === activeCase.recommendedHospitalId);
+  const metroHosp = hospitals.find((h) => h.id === "hosp-metro");
+
+  const sortedHospitals = useMemo<Hospital[]>(() => {
+    return [...hospitals].sort((a, b) => {
+      const aBlocked = a.status === "DECLINED" || a.icuFull || a.trafficStatus === "BLOCKED";
+      const bBlocked = b.status === "DECLINED" || b.icuFull || b.trafficStatus === "BLOCKED";
+      if (aBlocked !== bBlocked) return aBlocked ? 1 : -1;
+      return effectiveEta(a) - effectiveEta(b);
+    });
+  }, [hospitals]);
+
+  const handleUnlockVault = () => {
+    if (!badgeInput.trim()) return;
+    logIdVaultAccess(
+      "ER_ID_LIAISON",
+      badgeInput.trim(),
+      "Missing-person identification check"
+    );
+    setVaultUnlocked(true);
+  };
+
+  const handleScan = (value: string) => {
+    setScanResult(scanQrArrival(value, "ER Desk — Nurse Priya"));
+  };
+
+  return (
+    <div className="flex-1 w-full">
+      <div className="w-full max-w-[1320px] mx-auto px-4 lg:px-8 pt-5 pb-24 sm:pb-12 flex flex-col gap-7">
+        {/* Urgent v2 Deterioration Banner */}
+        <AnimatePresence>
+          {activeCase.requiresFreshAck && (
+            <motion.div
+              role="alert"
+              aria-live="assertive"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="rounded-xl bg-[#dc2626] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 text-sm font-semibold">
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+                <span>
+                  Deterioration update (v{activeCase.alertVersion}) arrived mid-transport.
+                  Acknowledge before completing handoff.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => hospitalAcknowledgeUpdate("ER Desk")}
+                className="rounded-lg bg-white text-[#b91c1c] px-3.5 py-1.5 text-xs font-semibold hover:bg-white/90 cursor-pointer"
+              >
+                Acknowledge v{activeCase.alertVersion}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Quiet Header */}
+        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-semibold tracking-tight">
+                Hospital ER · <span className="font-mono-nums">{activeCase.tagId}</span>
+              </h1>
+              <select
+                aria-label="Switch incoming patient tag"
+                value={activeCase.tagId}
+                onChange={(e) => selectCase(e.target.value)}
+                className="h-7 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-2.5 text-xs font-mono-nums text-[var(--text-secondary)] cursor-pointer"
+              >
+                {cases.map((c) => (
+                  <option key={c.tagId} value={c.tagId}>
+                    {c.tagId}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {assignedHosp?.name ?? recommendedHosp?.name ?? "Awaiting assignment"} ·{" "}
+              <span className="font-mono-nums text-[var(--text-secondary)]">
+                ETA{" "}
+                {assignedHosp
+                  ? assignedHosp.trafficStatus === "BLOCKED"
+                    ? "Blocked"
+                    : `${effectiveEta(assignedHosp)}m`
+                  : recommendedHosp
+                  ? `${effectiveEta(recommendedHosp)}m`
+                  : "—"}
+              </span>
+              <span className="mx-2">·</span>
+              Traffic feed: simulated
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {metroHosp &&
+              metroHosp.status !== "DECLINED" &&
+              activeCase.status !== "ARRIVED_QR_VERIFIED" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-lg text-[var(--triage-red)]"
+                  onClick={() => hospitalDecline("hosp-metro", "ICU Full / No Neuro Slot")}
+                >
+                  Simulate Madhuraj Decline
+                </Button>
+              )}
+            {activeCase.status === "HOSPITAL_DECLINED" && recommendedHosp && (
+              <Button variant="ops" size="sm" className="rounded-lg" onClick={approveReroute}>
+                Approve Reroute → {recommendedHosp.shortName}
+              </Button>
+            )}
+            {activeCase.assignedHospitalId &&
+              activeCase.status !== "ACCEPTED" &&
+              activeCase.status !== "RE_ACKNOWLEDGED" &&
+              activeCase.status !== "ARRIVED_QR_VERIFIED" && (
+                <Button
+                  variant="confirm"
+                  size="sm"
+                  className="rounded-lg"
+                  onClick={() => hospitalAccept(activeCase.assignedHospitalId!)}
+                >
+                  Accept Request
+                </Button>
+              )}
+          </div>
+        </header>
+
+        {/* Clean Split: OSRM Street Map + Flat Nearby Hospital List */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          <div className="lg:col-span-5 h-[260px] rounded-xl overflow-hidden border border-[var(--border-hairline)]">
+            <OpsMap
+              tagId={activeCase.tagId}
+              location={activeCase.location}
+              hospitals={hospitals}
+              assignedHospitalId={activeCase.assignedHospitalId}
+              recommendedHospitalId={activeCase.recommendedHospitalId}
+              darkMode={darkMode}
+            />
+          </div>
+
+          <div className="lg:col-span-7 flex flex-col">
+            <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-[var(--border-hairline)]">
+              <h2 className="text-sm font-semibold">Nearby Hospitals & Traffic</h2>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Click traffic status to simulate delay
+              </span>
+            </div>
+
+            <div className="divide-y divide-[var(--border-hairline)]">
+              {sortedHospitals.map((h) => {
+                const tMeta = trafficMeta(h.trafficStatus, h.trafficDelayMin);
+                const effEta = effectiveEta(h);
+                const isAssigned = activeCase.assignedHospitalId === h.id;
+                const isRec = activeCase.recommendedHospitalId === h.id;
+                const isUnavailable =
+                  h.status === "DECLINED" || h.icuFull || h.trafficStatus === "BLOCKED";
+
+                return (
+                  <motion.div
+                    key={h.id}
+                    layout
+                    transition={{ type: "spring", stiffness: 320, damping: 32 }}
+                    className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5 min-w-[200px]">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                          {h.name}
+                        </span>
+                        {isAssigned && (
+                          <span className="text-[11px] font-semibold text-[var(--triage-green)]">
+                            · Assigned
+                          </span>
+                        )}
+                        {!isAssigned && isRec && !isUnavailable && (
+                          <span className="text-[11px] font-semibold text-[var(--accent-ops)]">
+                            · Recommended
+                          </span>
+                        )}
+                        {h.status === "DECLINED" && (
+                          <span className="text-[11px] font-semibold text-[var(--triage-red)]">
+                            · Declined
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] font-mono-nums">
+                        {h.traumaBeds} beds · ICU {h.icuFull ? "Full" : "Open"} ·{" "}
+                        {h.corridorName ?? "Main corridor"}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => cycleHospitalTraffic(h.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 text-xs font-medium hover:underline cursor-pointer",
+                          tMeta.text
+                        )}
+                        title="Simulate traffic change and rescore hospitals"
+                      >
+                        <span className={cn("h-1.5 w-1.5 rounded-full", tMeta.dot)} />
+                        {tMeta.label}
+                      </button>
+
+                      <span className="font-mono-nums text-sm font-semibold min-w-[38px] text-right">
+                        {h.trafficStatus === "BLOCKED" ? "—" : `${effEta}m`}
+                      </span>
+
+                      {!isAssigned && !isUnavailable && activeCase.status !== "ARRIVED_QR_VERIFIED" && (
+                        <Button
+                          size="sm"
+                          variant={isRec ? "default" : "outline"}
+                          className="rounded-lg h-8 px-3 text-xs"
+                          onClick={() => hospitalAccept(h.id)}
+                        >
+                          Accept
+                        </Button>
+                      )}
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Bottom Operational Split: Flat Timeline + Tabbed Handoff Workspace */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start pt-5 border-t border-[var(--border-hairline)]">
+          {/* Left: Incoming Trauma Feed */}
+          <div className="lg:col-span-5 space-y-3">
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-sm font-semibold">Incoming Trauma Feed</h2>
+              <span className="font-mono-nums text-[11px] text-[var(--text-muted)]">
+                Alert v{activeCase.alertVersion}
+              </span>
+            </div>
+
+            <div className="divide-y divide-[var(--border-hairline)]">
+              {[...activeCase.clinicalObservations]
+                .sort((a, b) => b.alertVersion - a.alertVersion)
+                .map((obs) => (
+                  <div key={obs.id} className="py-3.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-sm font-medium">
+                        <span
+                          className={cn(
+                            "h-2 w-2 rounded-full",
+                            obs.severityFlag === "RED_FLAG" ? "bg-[#dc2626]" : "bg-[#d97706]"
+                          )}
+                        />
+                        {obs.label}
+                      </span>
+                      <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                        {obs.timestamp}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] pl-4">{obs.notes}</p>
+                    <p className="font-mono-nums text-[11px] text-[var(--text-muted)] pl-4">
+                      {obs.verified ? "Verified" : "Unverified draft"} · v{obs.alertVersion}
+                    </p>
+                  </div>
+                ))}
+            </div>
+
+            {activeCase.arrivedAt && (
+              <div className="pt-2 text-xs font-semibold text-[var(--triage-green)]">
+                ✓ Received at {activeCase.arrivedHospital} · {activeCase.arrivedAt} (
+                {activeCase.arrivedConfirmedBy})
+              </div>
+            )}
+          </div>
+
+          {/* Right: Clean Single Surface for QR / Body / Restricted Vault */}
+          <div className="lg:col-span-7 surface-panel rounded-xl overflow-hidden">
+            <div className="px-4 border-b border-[var(--border-hairline)] flex items-center gap-4">
+              {(
+                [
+                  { id: "qr", label: "QR Arrival", icon: QrCode },
+                  { id: "body", label: "Clinical Body", icon: User },
+                  { id: "vault", label: "Restricted Vault", icon: Lock },
+                ] as const
+              ).map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={cn(
+                      "relative py-3 inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer",
+                      active
+                        ? "text-[var(--text-primary)] font-semibold"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    )}
+                  >
+                    <item.icon className="h-3.5 w-3.5" />
+                    {item.label}
+                    {active && (
+                      <motion.span
+                        layoutId="sanjay-er-tab-line"
+                        transition={{ duration: 0.16 }}
+                        className="absolute bottom-0 inset-x-0 h-[2px] bg-[var(--text-primary)]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={tab}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14 }}
+              >
+                {tab === "qr" && (
+                  <div className="p-5 space-y-4">
+                    <QrScanner onScan={handleScan} />
+
+                    <div className="flex flex-wrap gap-2 pt-3 border-t border-[var(--border-hairline)]">
+                      <input
+                        value={qrInput}
+                        aria-label="Scanned QR tag value"
+                        onChange={(e) => setQrInput(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && handleScan(qrInput)}
+                        placeholder="Paste QR payload (e.g. SJ-042)"
+                        className="flex-1 min-w-[200px] h-9 rounded-lg bg-transparent border border-[var(--border-hairline)] px-3 font-mono-nums text-xs uppercase focus:outline-none focus:ring-2 focus:ring-[var(--accent-ops-fill)]"
+                      />
+                      <Button variant="confirm" size="sm" className="h-9 rounded-lg px-4" onClick={() => handleScan(qrInput)}>
+                        Verify
+                      </Button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => handleScan("SJ-019|AMBER|OTHER")}
+                        className="inline-flex items-center gap-1 text-[var(--triage-red)] hover:underline cursor-pointer"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Test wrong tag (SJ-019)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleScan(
+                            `${activeCase.tagId}|${activeCase.triage ?? "RED"}|HEAD-TRAUMA`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 text-[var(--triage-green)] hover:underline cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Test valid tag ({activeCase.tagId})
+                      </button>
+                    </div>
+
+                    {scanResult && (
+                      <motion.div
+                        key={`${scanResult.ok}-${scanResult.message}`}
+                        role="alert"
+                        initial={{ opacity: 0, x: 0 }}
+                        animate={
+                          scanResult.ok
+                            ? { opacity: 1, scale: [0.98, 1] }
+                            : { opacity: 1, x: [0, -8, 8, -5, 5, 0] }
+                        }
+                        transition={{ duration: scanResult.ok ? 0.2 : 0.36 }}
+                        className={cn(
+                          "rounded-lg px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 border",
+                          scanResult.ok
+                            ? "bg-[var(--triage-green-soft)] border-[var(--triage-green-border)] text-[var(--triage-green)]"
+                            : "bg-[var(--triage-red-soft)] border-[var(--triage-red-border)] text-[var(--triage-red)]"
+                        )}
+                      >
+                        {scanResult.ok ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                        ) : (
+                          <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                        )}
+                        {scanResult.message}
+                      </motion.div>
+                    )}
+                  </div>
+                )}
+
+                {tab === "body" && (
+                  <BodyMap
+                    observations={activeCase.clinicalObservations}
+                    idTraits={activeCase.idTraits}
+                    showIdTraits={vaultUnlocked}
+                    selectedZone={selectedZone}
+                    onSelectZone={(z) => setSelectedZone((prev) => (prev === z ? null : z))}
+                  />
+                )}
+
+                {tab === "vault" && (
+                  <div className="p-5 space-y-4">
+                    {!vaultUnlocked ? (
+                      <div className="space-y-3 max-w-md">
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                          Tattoos, scars, watches, and clothing clues are separated from the
+                          clinical ER stream. Unlocking appends an audit record.
+                        </p>
+                        <div className="flex gap-2">
+                          <input
+                            value={badgeInput}
+                            aria-label="Liaison name and badge"
+                            onChange={(e) => setBadgeInput(e.target.value)}
+                            placeholder="Name & badge # for audit trail"
+                            className="flex-1 h-9 rounded-lg bg-transparent border border-[var(--border-hairline)] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent-ops-fill)]"
+                          />
+                          <Button
+                            size="sm"
+                            disabled={!badgeInput.trim()}
+                            className="h-9 rounded-lg px-4"
+                            onClick={handleUnlockVault}
+                          >
+                            Unlock
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="divide-y divide-[var(--border-hairline)]">
+                          {activeCase.idTraits.map((t) => (
+                            <div
+                              key={t.id}
+                              className="py-2.5 flex items-baseline justify-between gap-3"
+                            >
+                              <div>
+                                <span className="text-sm font-medium">{t.description}</span>
+                                <span className="ml-2 text-xs text-[var(--text-muted)] capitalize">
+                                  {t.category} · {t.bodyZone} · {t.color}
+                                  {t.conditionNote ? ` · ${t.conditionNote}` : ""}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="space-y-1 pt-2 border-t border-[var(--border-hairline)]">
+                          {activeCase.idAuditLog.map((log) => (
+                            <p
+                              key={log.id}
+                              className="font-mono-nums text-[10px] text-[var(--text-muted)]"
+                            >
+                              {log.timestamp} · {log.actorName} ({log.actorRole}) — {log.reason}
+                            </p>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

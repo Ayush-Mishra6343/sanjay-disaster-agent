@@ -1,0 +1,1703 @@
+"use client";
+
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from "react";
+import type {
+  RescueCase,
+  Hospital,
+  ClinicalObservation,
+  IdTrait,
+  PersonProfile,
+  LocationState,
+  TriageLevel,
+  OfflineQueueItem,
+  AgentTrace,
+  TrafficStatus,
+  FamilyInquiry,
+} from "./sanjay-types";
+import { toast } from "sonner";
+import {
+  createBroadcastSync,
+  redactCasesForBroadcast,
+  type LiveStateEnvelope,
+} from "./sanjay-sync";
+
+export const STORAGE_KEY = "sanjay_state_v6_kanpur";
+const STATIC_INIT_TS = "00:00:00 IST";
+
+function nowIst(): string {
+  const t = new Date().toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  return `${t} IST`;
+}
+
+function uid(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+// 5 real OSM-verified central Kanpur hospitals (bed/ICU/traffic counts are simulated demo data)
+const INITIAL_HOSPITALS: Hospital[] = [
+  {
+    id: "hosp-metro",
+    name: "Madhuraj Multi Speciality Hospital",
+    shortName: "Madhuraj",
+    lat: 26.4796,
+    lng: 80.3175,
+    traumaBeds: 0,
+    icuFull: true,
+    etaMinutes: 4,
+    status: "AVAILABLE",
+    trafficStatus: "MODERATE",
+    trafficDelayMin: 3,
+    corridorName: "NH34 · Moti Jheel",
+  },
+  {
+    id: "hosp-city",
+    name: "LLR Hospital (Hallett Trauma)",
+    shortName: "LLR Hospital",
+    lat: 26.4792,
+    lng: 80.3117,
+    traumaBeds: 2,
+    icuFull: false,
+    etaMinutes: 6,
+    status: "AVAILABLE",
+    trafficStatus: "CLEAR",
+    trafficDelayMin: 0,
+    corridorName: "Narendra Mohan Flyover",
+  },
+  {
+    id: "hosp-mariampur",
+    name: "Mariampur Hospital",
+    shortName: "Mariampur",
+    lat: 26.465,
+    lng: 80.3059,
+    traumaBeds: 3,
+    icuFull: false,
+    etaMinutes: 9,
+    status: "AVAILABLE",
+    trafficStatus: "CLEAR",
+    trafficDelayMin: 0,
+    corridorName: "Govind Nagar Rd",
+  },
+  {
+    id: "hosp-apex",
+    name: "Regency Hospital (Sarvodaya Nagar)",
+    shortName: "Regency Hosp",
+    lat: 26.4794,
+    lng: 80.3016,
+    traumaBeds: 4,
+    icuFull: false,
+    etaMinutes: 11,
+    status: "AVAILABLE",
+    trafficStatus: "CLEAR",
+    trafficDelayMin: 0,
+    corridorName: "NH34 · Sarvodaya Nagar",
+  },
+  {
+    id: "hosp-fortune",
+    name: "Fortune Hospital",
+    shortName: "Fortune",
+    lat: 26.4879,
+    lng: 80.2893,
+    traumaBeds: 5,
+    icuFull: false,
+    etaMinutes: 14,
+    status: "AVAILABLE",
+    trafficStatus: "CLEAR",
+    trafficDelayMin: 0,
+    corridorName: "NH34 · Kalyanpur Rd",
+  },
+];
+
+const TRAFFIC_CYCLE: { status: TrafficStatus; delay: number; label: string }[] = [
+  { status: "CLEAR", delay: 0, label: "Clear corridor" },
+  { status: "MODERATE", delay: 4, label: "Moderate slowdown (+4m)" },
+  { status: "HEAVY", delay: 11, label: "Heavy flood congestion (+11m)" },
+  { status: "BLOCKED", delay: 99, label: "Road flooded / blocked" },
+];
+
+export function effectiveEta(h: Hospital): number {
+  return h.etaMinutes + (h.trafficDelayMin ?? 0);
+}
+
+function makeInitialCases(ts: string): RescueCase[] {
+  return [
+    {
+      tagId: "SJ-042",
+      triage: null, // EMS safety rule: never pre-assign triage category silently
+      status: "CAPTURED",
+      alertVersion: 1,
+      requiresFreshAck: false,
+      consciousness: "Brief LOC",
+      assignedHospitalId: null,
+      recommendedHospitalId: "hosp-city", // Madhuraj has 0 beds / ICU full -> LLR Hospital
+      location: {
+        lat: 26.4758,
+        lng: 80.3168,
+        accuracyM: 6,
+        source: "AUTO_GPS",
+        landmark: "Moti Jheel Rd, Swaroop Nagar, Kanpur",
+        updatedAt: ts,
+      },
+      clinicalObservations: [
+        {
+          id: "obs-42-1",
+          bodyZone: "head",
+          label: "Visible forehead laceration",
+          severityFlag: "RED_FLAG",
+          notes:
+            "Active surface bleeding observed; reported brief loss of consciousness. Internal injury cannot be assessed from image alone.",
+          source: "AI_VISION",
+          verified: false,
+          timestamp: ts,
+          alertVersion: 1,
+        },
+        {
+          id: "obs-42-2",
+          bodyZone: "left-forearm",
+          label: "Abrasion on left forearm",
+          severityFlag: "CAUTION",
+          notes: "Superficial scrape, debris present; responder confirmation required.",
+          source: "AI_VISION",
+          verified: false,
+          timestamp: ts,
+          alertVersion: 1,
+        },
+      ],
+      idTraits: [
+        {
+          id: "id-42-1",
+          category: "tattoo",
+          bodyZone: "left-forearm",
+          description: "Flying bird motif",
+          color: "Black ink",
+          conditionNote: "High visibility even with muddy clothing",
+          source: "AI_VISION",
+          verified: false,
+          timestamp: ts,
+        },
+        {
+          id: "id-42-2",
+          category: "watch",
+          bodyZone: "left-hand",
+          description: "Analog wristwatch, matte strap",
+          color: "Black",
+          source: "AI_VISION",
+          verified: true,
+          timestamp: ts,
+        },
+        {
+          id: "id-42-3",
+          category: "clothing",
+          bodyZone: "chest",
+          description: "Collared cotton shirt",
+          color: "Blue",
+          conditionNote: "Muddy / soaked — unreliable standalone clue",
+          source: "AI_VISION",
+          verified: false,
+          timestamp: ts,
+        },
+      ],
+      idAuditLog: [],
+      traces: [
+        {
+          id: "tr-42-1",
+          stepType: "GPS_LOCK",
+          summary: "GPS locked at Moti Jheel, Kanpur (26.4758, 80.3168)",
+          evidenceRef: "[Browser GPS · ±6m]",
+          timestamp: ts,
+        },
+        {
+          id: "tr-42-2",
+          stepType: "VISION_EXTRACT",
+          summary: "Drafted 2 clinical observations + 3 restricted ID clues",
+          evidenceRef: "[Camera Capture · UNVERIFIED]",
+          reasoning:
+            "Clothing marked muddy; tattoo and watch prioritized in Restricted ID Vault for authorized review.",
+          timestamp: ts,
+        },
+      ],
+      lastUpdatedAt: ts,
+    },
+    {
+      tagId: "SJ-019",
+      triage: "AMBER",
+      status: "ACCEPTED",
+      alertVersion: 1,
+      requiresFreshAck: false,
+      consciousness: "Alert",
+      assignedHospitalId: "hosp-apex",
+      recommendedHospitalId: "hosp-apex",
+      location: {
+        lat: 26.4829,
+        lng: 80.3001,
+        accuracyM: 8,
+        source: "AUTO_GPS",
+        landmark: "Rawatpur Crossing, GT Rd, Kanpur",
+        updatedAt: ts,
+      },
+      personProfile: {
+        summaryLine: "Medium-complexioned adult female · Green cotton kurta · Silver bangle",
+        complexion: "Medium brown complexion",
+        hair: "Long dark hair, tied back",
+        clothing: "Green cotton kurta",
+        durableMarks: "Silver bangle on right wrist",
+        apparentBuild: "Adult female",
+        source: "AI_VISION",
+        updatedAt: ts,
+      },
+      clinicalObservations: [
+        {
+          id: "obs-19-1",
+          bodyZone: "right-shin",
+          label: "Suspected lower-leg fracture",
+          severityFlag: "CAUTION",
+          notes: "Swelling and pain on weight-bearing; splinted on scene.",
+          source: "VOICE_RESPONDER",
+          verified: true,
+          verifiedBy: "Responder-2",
+          timestamp: ts,
+          alertVersion: 1,
+        },
+      ],
+      idTraits: [
+        {
+          id: "id-19-1",
+          category: "jewelry",
+          bodyZone: "right-hand",
+          description: "Silver bangle on right wrist",
+          color: "Silver",
+          source: "AI_VISION",
+          verified: true,
+          timestamp: ts,
+        },
+        {
+          id: "id-19-2",
+          category: "clothing",
+          bodyZone: "chest",
+          description: "Green cotton kurta",
+          color: "Green",
+          source: "AI_VISION",
+          verified: false,
+          timestamp: ts,
+        },
+      ],
+      idAuditLog: [],
+      traces: [
+        {
+          id: "tr-19-1",
+          stepType: "ALERT_V1",
+          summary: "Load-balanced to Regency Hospital (Sarvodaya Nagar)",
+          evidenceRef: "[Hospital Desk · 11m]",
+          timestamp: ts,
+        },
+      ],
+      lastUpdatedAt: ts,
+    },
+    {
+      tagId: "SJ-043",
+      triage: "GREEN",
+      status: "ALERT_SENT",
+      alertVersion: 1,
+      requiresFreshAck: false,
+      consciousness: "Alert",
+      assignedHospitalId: "hosp-mariampur",
+      recommendedHospitalId: "hosp-mariampur",
+      location: {
+        lat: 26.4665,
+        lng: 80.3115,
+        accuracyM: 10,
+        source: "AUTO_GPS",
+        landmark: "Mariampur Rd, Govind Nagar, Kanpur",
+        updatedAt: ts,
+      },
+      personProfile: {
+        summaryLine: "Adult male · White round-neck t-shirt · Scar above right brow",
+        complexion: "Medium complexion",
+        hair: "Short black hair",
+        clothing: "White round-neck t-shirt, grey trousers",
+        durableMarks: "Small old scar above right eyebrow",
+        apparentBuild: "Adult male",
+        source: "AI_VISION",
+        updatedAt: ts,
+      },
+      clinicalObservations: [
+        {
+          id: "obs-43-1",
+          bodyZone: "right-forearm",
+          label: "Shallow forearm laceration",
+          severityFlag: "INFO",
+          notes: "Minor bleeding controlled with dressing; walking wounded.",
+          source: "MEDIC_CONFIRMED",
+          verified: true,
+          verifiedBy: "Medic-1",
+          timestamp: ts,
+          alertVersion: 1,
+        },
+      ],
+      idTraits: [
+        {
+          id: "id-43-1",
+          category: "scar",
+          bodyZone: "head",
+          description: "Small scar above right eyebrow",
+          color: "Skin-tone",
+          conditionNote: "Durable identifying mark",
+          source: "AI_VISION",
+          verified: false,
+          timestamp: ts,
+        },
+        {
+          id: "id-43-2",
+          category: "clothing",
+          bodyZone: "chest",
+          description: "White round-neck t-shirt",
+          color: "White",
+          source: "AI_VISION",
+          verified: false,
+          timestamp: ts,
+        },
+      ],
+      idAuditLog: [],
+      traces: [
+        {
+          id: "tr-43-1",
+          stepType: "ALERT_V1",
+          summary: "Routed minor case to Mariampur Hospital (9m)",
+          evidenceRef: "[Load-balanced · Govind Nagar Rd]",
+          timestamp: ts,
+        },
+      ],
+      lastUpdatedAt: ts,
+    },
+  ];
+}
+
+function nextTagNumber(cases: RescueCase[]): string {
+  const maxNum = cases.reduce((max, c) => {
+    const m = /^SJ-(\d+)$/i.exec(c.tagId);
+    const n = m ? Number(m[1]) : 43;
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 43);
+  return `SJ-${String(maxNum + 1).padStart(3, "0")}`;
+}
+
+function pickBestHospital(
+  hospitals: Hospital[],
+  cases: RescueCase[],
+  excludeId?: string
+): Hospital | null {
+  const eligible = hospitals.filter(
+    (h) =>
+      h.id !== excludeId &&
+      h.status !== "DECLINED" &&
+      h.traumaBeds > 0 &&
+      !h.icuFull &&
+      h.trafficStatus !== "BLOCKED"
+  );
+  if (eligible.length === 0) return null;
+  // Soft load-balancing: add +2 min penalty per already-assigned active case so mass-casualty load spreads!
+  return eligible.sort((a, b) => {
+    const aLoad = cases.filter((c) => c.assignedHospitalId === a.id).length;
+    const bLoad = cases.filter((c) => c.assignedHospitalId === b.id).length;
+    return effectiveEta(a) + aLoad * 2 - (effectiveEta(b) + bLoad * 2);
+  })[0];
+}
+
+interface PersistedState {
+  cases: RescueCase[];
+  activeTagId: string;
+  hospitals: Hospital[];
+  familyInquiries: FamilyInquiry[];
+  offlineQueue: OfflineQueueItem[];
+  simulateOffline: boolean;
+  darkMode: boolean;
+}
+
+interface SanjayContextValue extends PersistedState {
+  activeCase: RescueCase;
+  setDarkMode: (dark: boolean) => void;
+  setSimulateOffline: (offline: boolean) => void;
+  flushOfflineQueue: () => void;
+  selectCase: (tagId: string) => void;
+  createNewCase: (opts?: { landmark?: string; lat?: number; lng?: number }) => string;
+  updateLocation: (loc: Partial<LocationState>) => void;
+  setTriage: (triage: TriageLevel) => void;
+  setConsciousness: (c: RescueCase["consciousness"]) => void;
+  verifyObservation: (id: string, actor?: string) => void;
+  addObservation: (obs: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion">) => void;
+  addIdTrait: (trait: Omit<IdTrait, "id" | "timestamp">) => void;
+  applyVisionCapture: (payload: {
+    personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
+    suggestedTriage: Exclude<TriageLevel, null> | null;
+    triageReason?: string | null;
+    photoThumb?: string | null;
+    observations: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion" | "source" | "verified">[];
+    idTraits: Omit<IdTrait, "id" | "timestamp" | "source" | "verified">[];
+    sourceLabel: string;
+  }) => void;
+  logIdVaultAccess: (actorRole: string, actorName: string, reason: string) => void;
+  sendPreAlert: (hospitalId?: string) => void;
+  hospitalDecline: (hospitalId: string, reason: string) => void;
+  cycleHospitalTraffic: (hospitalId: string, nextStatus?: TrafficStatus) => void;
+  approveReroute: () => void;
+  hospitalAccept: (hospitalId: string) => void;
+  triggerDeterioration: (
+    label: string,
+    note: string,
+    source?: ClinicalObservation["source"]
+  ) => void;
+  hospitalAcknowledgeUpdate: (actor?: string) => void;
+  scanQrArrival: (
+    scannedTagId: string,
+    confirmedBy: string
+  ) => { ok: boolean; message: string };
+  addTrace: (trace: Omit<AgentTrace, "id" | "timestamp">) => void;
+  submitFamilyInquiry: (input: {
+    reporterName: string;
+    contact: string;
+    query: string;
+    language: "hi-IN" | "en-IN";
+    matchedTagId?: string | null;
+  }) => FamilyInquiry;
+  answerStatusQuestion: (
+    question: string
+  ) => { answerHi: string; answerEn: string; evidence: string };
+  resetDemo: () => void;
+}
+
+const SanjayContext = createContext<SanjayContextValue | null>(null);
+
+export function SanjayProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<PersistedState>(() => ({
+    cases: makeInitialCases(STATIC_INIT_TS),
+    activeTagId: "SJ-042",
+    hospitals: INITIAL_HOSPITALS,
+    familyInquiries: [],
+    offlineQueue: [],
+    simulateOffline: false,
+    darkMode: true,
+  }));
+  const stateRef = useRef<PersistedState>(state);
+  stateRef.current = state;
+  const [hydrated, setHydrated] = useState(false);
+  const clientIdRef = useRef<string>(uid("tab"));
+  const suppressNextBroadcastRef = useRef<boolean>(false);
+  const broadcastRef = useRef<{
+    publish: (env: LiveStateEnvelope) => void;
+    close: () => void;
+    active: boolean;
+  } | null>(null);
+
+  const activeCase =
+    state.cases.find((c) => c.tagId === state.activeTagId) ?? state.cases[0];
+
+  const updateActiveCase = useCallback(
+    (updater: (c: RescueCase, prev: PersistedState) => RescueCase, prev: PersistedState): RescueCase[] => {
+      const targetId = prev.activeTagId;
+      return prev.cases.map((c) => (c.tagId === targetId ? updater(c, prev) : c));
+    },
+    []
+  );
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedState>;
+        if (Array.isArray(parsed?.cases) && parsed.cases.length > 0) {
+          const mergedHospitals: Hospital[] = (parsed.hospitals ?? INITIAL_HOSPITALS).map((h) => {
+            const seed = INITIAL_HOSPITALS.find((s) => s.id === h.id);
+            return {
+              ...seed,
+              ...h,
+              trafficStatus: h.trafficStatus ?? seed?.trafficStatus ?? "CLEAR",
+              trafficDelayMin: h.trafficDelayMin ?? seed?.trafficDelayMin ?? 0,
+              corridorName: h.corridorName ?? seed?.corridorName ?? "Main corridor",
+            };
+          });
+          // Ensure any newly added Kanpur hospitals appear even on cached state
+          for (const seed of INITIAL_HOSPITALS) {
+            if (!mergedHospitals.some((h) => h.id === seed.id)) {
+              mergedHospitals.push(seed);
+            }
+          }
+          setState({
+            cases: parsed.cases,
+            activeTagId: parsed.activeTagId ?? parsed.cases[0].tagId,
+            hospitals: mergedHospitals,
+            familyInquiries: Array.isArray(parsed.familyInquiries) ? parsed.familyInquiries : [],
+            offlineQueue: Array.isArray(parsed.offlineQueue) ? parsed.offlineQueue : [],
+            simulateOffline: Boolean(parsed.simulateOffline),
+            darkMode: parsed.darkMode ?? true,
+          });
+        } else {
+          setState((prev) => ({ ...prev, cases: makeInitialCases(nowIst()) }));
+        }
+      } else {
+        setState((prev) => ({ ...prev, cases: makeInitialCases(nowIst()) }));
+      }
+    } catch {
+      setState((prev) => ({ ...prev, cases: makeInitialCases(nowIst()) }));
+    }
+    setHydrated(true);
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY && e.newValue) {
+        try {
+          const next = JSON.parse(e.newValue) as PersistedState;
+          if (Array.isArray(next?.cases) && next.cases.length > 0) {
+            suppressNextBroadcastRef.current = true;
+            setState(next);
+          }
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Fallback: strip photoThumb if localStorage hits quota
+      try {
+        const lean = {
+          ...state,
+          cases: state.cases.map(({ photoThumb: _p, ...rest }) => {
+            void _p;
+            return rest;
+          }),
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(lean));
+      } catch {
+        // ignore if storage disabled
+      }
+    }
+    if (suppressNextBroadcastRef.current) {
+      suppressNextBroadcastRef.current = false;
+      return;
+    }
+    if (!state.simulateOffline && broadcastRef.current?.active) {
+      broadcastRef.current.publish({
+        senderId: clientIdRef.current,
+        sentAt: Date.now(),
+        activeTagId: state.activeTagId,
+        cases: redactCasesForBroadcast(state.cases),
+        hospitals: state.hospitals,
+        familyInquiries: state.familyInquiries,
+      });
+    }
+  }, [state, hydrated]);
+
+  // Shared cross-device Supabase Realtime Broadcast (redacted: NO idTraits / idAuditLog over anon!)
+  useEffect(() => {
+    if (!hydrated) return;
+    const sync = createBroadcastSync("sanjay-ops-live", (env) => {
+      if (env.senderId === clientIdRef.current) return;
+      suppressNextBroadcastRef.current = true;
+      setState((prev) => {
+        const mergedCases: RescueCase[] = env.cases.map((remote) => {
+          const existing = prev.cases.find((c) => c.tagId === remote.tagId);
+          return {
+            ...remote,
+            idTraits: existing?.idTraits ?? [],
+            idAuditLog: existing?.idAuditLog ?? [],
+            photoThumb: existing?.photoThumb ?? null,
+          };
+        });
+        return {
+          ...prev,
+          cases: mergedCases,
+          activeTagId: env.activeTagId || prev.activeTagId,
+          hospitals: env.hospitals,
+          familyInquiries: env.familyInquiries ?? prev.familyInquiries,
+        };
+      });
+    });
+    broadcastRef.current = sync;
+    return () => {
+      sync.close();
+      broadcastRef.current = null;
+    };
+  }, [hydrated]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", state.darkMode);
+  }, [state.darkMode]);
+
+  const setDarkMode = useCallback((darkMode: boolean) => {
+    setState((prev) => ({ ...prev, darkMode }));
+  }, []);
+
+  const setSimulateOffline = useCallback((simulateOffline: boolean) => {
+    setState((prev) => ({ ...prev, simulateOffline }));
+    toast[simulateOffline ? "warning" : "success"](
+      simulateOffline
+        ? "Offline mode simulated — new updates queue locally"
+        : "Network restored"
+    );
+  }, []);
+
+  const selectCase = useCallback((tagId: string) => {
+    setState((prev) => {
+      if (!prev.cases.some((c) => c.tagId === tagId)) return prev;
+      return { ...prev, activeTagId: tagId };
+    });
+  }, []);
+
+  const createNewCase = useCallback(
+    (opts?: { landmark?: string; lat?: number; lng?: number }) => {
+      const current = stateRef.current;
+      const newId = nextTagNumber(current.cases);
+      const ts = nowIst();
+      // Slight radial spread around Moti Jheel so newly added pins never stack on top of SJ-042
+      const idx = current.cases.length;
+      const offsetLat = opts?.lat !== undefined ? 0 : ((idx % 3) - 1) * 0.0028;
+      const offsetLng = opts?.lng !== undefined ? 0 : (((idx + 1) % 3) - 1) * 0.0032;
+      const lat = opts?.lat ?? Number((26.4758 + offsetLat).toFixed(4));
+      const lng = opts?.lng ?? Number((80.3168 + offsetLng).toFixed(4));
+      const bestHosp = pickBestHospital(current.hospitals, current.cases);
+
+      const newCase: RescueCase = {
+        tagId: newId,
+        triage: null,
+        status: "CAPTURED",
+        alertVersion: 1,
+        requiresFreshAck: false,
+        consciousness: "Unknown",
+        assignedHospitalId: null,
+        recommendedHospitalId: bestHosp?.id ?? null,
+        location: {
+          lat,
+          lng,
+          accuracyM: 6,
+          source: "AUTO_GPS",
+          landmark: opts?.landmark || "Swaroop Nagar / Moti Jheel Sector, Kanpur",
+          updatedAt: ts,
+        },
+        clinicalObservations: [],
+        idTraits: [],
+        idAuditLog: [],
+        traces: [
+          {
+            id: uid("tr"),
+            stepType: "GPS_LOCK",
+            summary: `Created ${newId} and pinned on Kanpur 3D map (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+            evidenceRef: "[Live Intake · NEW_TAG]",
+            timestamp: ts,
+          },
+        ],
+        lastUpdatedAt: ts,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        cases: [newCase, ...prev.cases],
+        activeTagId: newId,
+      }));
+      toast.success(`Created ${newId} — added live to Kanpur 3D map`);
+      return newId;
+    },
+    []
+  );
+
+  const flushOfflineQueue = useCallback(() => {
+    const current = stateRef.current;
+    const count = current.offlineQueue.length;
+    if (count === 0) return;
+    const ts = nowIst();
+    const items = [...current.offlineQueue].reverse();
+
+    setState((prev) => {
+      let nextCases = prev.cases;
+      let nextHospitals = prev.hospitals;
+
+      for (const item of items) {
+        try {
+          const parsed = JSON.parse(item.payload) as Record<string, unknown>;
+          if (item.kind === "pre_alert" && typeof parsed.targetId === "string") {
+            const targetId = parsed.targetId;
+            const tagId = typeof parsed.tagId === "string" ? parsed.tagId : prev.activeTagId;
+            nextHospitals = nextHospitals.map((h) =>
+              h.id === targetId ? { ...h, status: "PENDING" } : h
+            );
+            nextCases = nextCases.map((c) =>
+              c.tagId === tagId
+                ? {
+                    ...c,
+                    status: "ALERT_SENT",
+                    assignedHospitalId: targetId,
+                    lastUpdatedAt: ts,
+                    traces: [
+                      {
+                        id: uid("tr"),
+                        stepType: "ALERT_V1",
+                        summary: `Replayed queued alert to ${nextHospitals.find((h) => h.id === targetId)?.shortName ?? targetId}`,
+                        evidenceRef: `[Outbox Replay · ${ts}]`,
+                        timestamp: ts,
+                      },
+                      ...c.traces,
+                    ],
+                  }
+                : c
+            );
+          } else if (item.kind === "observation" && parsed.label && parsed.bodyZone) {
+            const obs = parsed as unknown as ClinicalObservation;
+            nextCases = nextCases.map((c) =>
+              c.tagId === prev.activeTagId
+                ? {
+                    ...c,
+                    lastUpdatedAt: ts,
+                    clinicalObservations: [
+                      obs,
+                      ...c.clinicalObservations.filter((o) => o.id !== obs.id),
+                    ],
+                  }
+                : c
+            );
+          }
+        } catch {
+          // ignore malformed queued entry
+        }
+      }
+
+      return {
+        ...prev,
+        cases: nextCases,
+        hospitals: nextHospitals,
+        offlineQueue: [],
+        simulateOffline: false,
+      };
+    });
+    toast.success(`Replayed ${count} queued event(s)`);
+  }, []);
+
+  const updateLocation = useCallback(
+    (loc: Partial<LocationState>) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => {
+            const nextLoc = { ...c.location, ...loc, updatedAt: ts };
+            return {
+              ...c,
+              location: nextLoc,
+              lastUpdatedAt: ts,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "GPS_LOCK",
+                  summary: `Location updated: ${nextLoc.lat.toFixed(4)}, ${nextLoc.lng.toFixed(4)}`,
+                  evidenceRef: `[${nextLoc.source === "AUTO_GPS" ? "Live GPS" : "Manual pin"} · ±${Math.round(nextLoc.accuracyM)}m]`,
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            };
+          },
+          prev
+        ),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const setTriage = useCallback(
+    (triage: TriageLevel) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase((c) => ({ ...c, triage, lastUpdatedAt: ts }), prev),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const setConsciousness = useCallback(
+    (consciousness: RescueCase["consciousness"]) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase((c) => ({ ...c, consciousness, lastUpdatedAt: ts }), prev),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const verifyObservation = useCallback(
+    (id: string, actor = "Responder-1") => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            lastUpdatedAt: ts,
+            clinicalObservations: c.clinicalObservations.map((o) =>
+              o.id === id ? { ...o, verified: true, verifiedBy: actor } : o
+            ),
+          }),
+          prev
+        ),
+      }));
+      toast.success("Observation marked checked");
+    },
+    [updateActiveCase]
+  );
+
+  const addObservation = useCallback(
+    (obs: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion">) => {
+      const ts = nowIst();
+      setState((prev) => {
+        const current = prev.cases.find((c) => c.tagId === prev.activeTagId) ?? prev.cases[0];
+        const entry: ClinicalObservation = {
+          ...obs,
+          id: uid("obs"),
+          timestamp: ts,
+          alertVersion: current.alertVersion,
+        };
+        const queueItem = prev.simulateOffline
+          ? [
+              {
+                id: uid("q"),
+                kind: "observation" as const,
+                label: `Observation: ${obs.label}`,
+                createdAt: ts,
+                payload: JSON.stringify(entry),
+              },
+              ...prev.offlineQueue,
+            ]
+          : prev.offlineQueue;
+        return {
+          ...prev,
+          offlineQueue: queueItem,
+          cases: updateActiveCase(
+            (c) => ({
+              ...c,
+              lastUpdatedAt: ts,
+              clinicalObservations: [entry, ...c.clinicalObservations],
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: obs.source === "VOICE_RESPONDER" ? "VOICE_PARSE" : "VISION_EXTRACT",
+                  summary: `Added injury note: ${obs.label}`,
+                  evidenceRef: `[${obs.source} · ${ts}]`,
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            }),
+            prev
+          ),
+        };
+      });
+    },
+    [updateActiveCase]
+  );
+
+  const addIdTrait = useCallback(
+    (trait: Omit<IdTrait, "id" | "timestamp">) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            lastUpdatedAt: ts,
+            idTraits: [{ ...trait, id: uid("id"), timestamp: ts }, ...c.idTraits],
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "ID_VAULT",
+                summary: `Stored restricted ${trait.category} clue (${trait.bodyZone})`,
+                evidenceRef: `[Restricted ID Vault · ${trait.source}]`,
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          }),
+          prev
+        ),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const applyVisionCapture = useCallback(
+    (payload: {
+      personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
+      suggestedTriage: Exclude<TriageLevel, null> | null;
+      triageReason?: string | null;
+      photoThumb?: string | null;
+      observations: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion" | "source" | "verified">[];
+      idTraits: Omit<IdTrait, "id" | "timestamp" | "source" | "verified">[];
+      sourceLabel: string;
+    }) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => {
+            const keptObs = c.clinicalObservations.filter((o) => o.source !== "AI_VISION");
+            const newObs: ClinicalObservation[] = payload.observations.map((o) => ({
+              ...o,
+              id: uid("obs"),
+              source: "AI_VISION",
+              verified: false,
+              timestamp: ts,
+              alertVersion: c.alertVersion,
+            }));
+
+            const keptTraits = c.idTraits.filter((t) => t.source !== "AI_VISION");
+            const newTraits: IdTrait[] = payload.idTraits.map((t) => ({
+              ...t,
+              id: uid("id"),
+              source: "AI_VISION",
+              verified: false,
+              timestamp: ts,
+            }));
+
+            const nextProfile: PersonProfile | null = payload.personProfile
+              ? { ...payload.personProfile, source: "AI_VISION", updatedAt: ts }
+              : c.personProfile ?? null;
+
+            return {
+              ...c,
+              triage: payload.suggestedTriage ?? c.triage,
+              personProfile: nextProfile,
+              photoThumb: payload.photoThumb ?? c.photoThumb ?? null,
+              clinicalObservations: [...newObs, ...keptObs],
+              idTraits: [...newTraits, ...keptTraits],
+              lastUpdatedAt: ts,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "VISION_EXTRACT",
+                  summary: nextProfile
+                    ? `Auto-tagged ${c.tagId}: ${nextProfile.summaryLine}`
+                    : `Auto-logged ${newObs.length} visible finding(s) from ${payload.sourceLabel}`,
+                  evidenceRef: `[${payload.sourceLabel} · AUTO_TAGGED]`,
+                  reasoning:
+                    payload.triageReason ||
+                    "Auto-extracted for rapid field response. Edit or override anytime.",
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            };
+          },
+          prev
+        ),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const logIdVaultAccess = useCallback(
+    (actorRole: string, actorName: string, reason: string) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            idAuditLog: [
+              { id: uid("aud"), actorRole, actorName, reason, timestamp: ts },
+              ...c.idAuditLog,
+            ],
+          }),
+          prev
+        ),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const sendPreAlert = useCallback(
+    (hospitalId?: string) => {
+      const current = stateRef.current;
+      const curCase =
+        current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+      if (!curCase.triage) {
+        toast.warning(
+          "Select a triage priority (RED / YELLOW / GREEN / BLACK) before alerting the hospital."
+        );
+        return;
+      }
+
+      const ts = nowIst();
+      const targetId =
+        hospitalId ||
+        curCase.recommendedHospitalId ||
+        pickBestHospital(current.hospitals, current.cases)?.id ||
+        "hosp-city";
+      const hosp = current.hospitals.find((h) => h.id === targetId);
+      const eta = hosp ? effectiveEta(hosp) : 8;
+
+      if (current.simulateOffline) {
+        setState((prev) => ({
+          ...prev,
+          offlineQueue: [
+            {
+              id: uid("q"),
+              kind: "pre_alert",
+              label: `Alert v${curCase.alertVersion} -> ${hosp?.shortName ?? targetId}`,
+              createdAt: ts,
+              payload: JSON.stringify({ targetId, tagId: curCase.tagId }),
+            },
+            ...prev.offlineQueue,
+          ],
+        }));
+        toast.warning("Offline — alert queued locally (tap queued badge when online)");
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        hospitals: prev.hospitals.map((h) =>
+          h.id === targetId ? { ...h, status: "PENDING" } : h
+        ),
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            status: "ALERT_SENT",
+            assignedHospitalId: targetId,
+            lastUpdatedAt: ts,
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "ALERT_V1",
+                summary: `Sent Pre-Alert v${c.alertVersion} to ${hosp?.name ?? targetId}`,
+                evidenceRef: `[ETA ${eta}m · ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
+                reasoning:
+                  "Escalated for emergency medic review. Vision/voice inputs remain drafts until clinician confirmation.",
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          }),
+          prev
+        ),
+      }));
+      toast.info(`Alert v${curCase.alertVersion} sent to ${hosp?.shortName ?? targetId} (${eta}m)`);
+    },
+    [updateActiveCase]
+  );
+
+  const runAgentBackend = useCallback(
+    async (
+      goal: "score_and_route" | "reroute_after_decline" | "traffic_rescore" | "triage_escalation",
+      hospitalsSnapshot: Hospital[],
+      caseSnapshot: RescueCase
+    ) => {
+      try {
+        const res = await fetch("/api/agent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            goal,
+            tagId: caseSnapshot.tagId,
+            triage: caseSnapshot.triage,
+            status: caseSnapshot.status,
+            alertVersion: caseSnapshot.alertVersion,
+            requiresFreshAck: caseSnapshot.requiresFreshAck,
+            consciousness: caseSnapshot.consciousness,
+            redFlags: caseSnapshot.clinicalObservations
+              .filter((o) => o.severityFlag === "RED_FLAG")
+              .map((o) => o.label),
+            assignedHospitalId: caseSnapshot.assignedHospitalId,
+            hospitals: hospitalsSnapshot.map((h) => ({
+              id: h.id,
+              name: h.name,
+              shortName: h.shortName,
+              traumaBeds: h.traumaBeds,
+              icuFull: h.icuFull,
+              etaMinutes: h.etaMinutes,
+              status: h.status,
+              declineReason: h.declineReason,
+              trafficStatus: h.trafficStatus ?? "CLEAR",
+              trafficDelayMin: h.trafficDelayMin ?? 0,
+              corridorName: h.corridorName,
+            })),
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          engine: string;
+          recommendedHospital?: { id: string; shortName?: string } | null;
+          reasoning: string;
+          totalLatencyMs: number;
+          trace?: { tool: string; executor: string; summary: string; latencyMs: number }[];
+        };
+        const ts = nowIst();
+        const steps = (data.trace ?? []).map((t) => `${t.tool} (${t.latencyMs}ms)`).join(" → ");
+        setState((prev) => ({
+          ...prev,
+          cases: prev.cases.map((c) => {
+            if (c.tagId !== caseSnapshot.tagId) return c;
+            // Prevent duplicate REROUTE banner race: attach reasoning to existing trace instead of duplicating requiresApproval
+            return {
+              ...c,
+              recommendedHospitalId: data.recommendedHospital?.id ?? c.recommendedHospitalId,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "HOSPITAL_SCORE",
+                  summary: `Agent [${data.engine}]: ${steps || "rescored hospitals"}`,
+                  evidenceRef: `[POST /api/agent · ${data.totalLatencyMs}ms]`,
+                  reasoning: data.reasoning,
+                  requiresApproval: false,
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            };
+          }),
+        }));
+      } catch {
+        // Optimistic deterministic state already active
+      }
+    },
+    []
+  );
+
+  const hospitalDecline = useCallback(
+    (hospitalId: string, reason: string) => {
+      const ts = nowIst();
+      const prevSnap = stateRef.current;
+      const curCase =
+        prevSnap.cases.find((c) => c.tagId === prevSnap.activeTagId) ?? prevSnap.cases[0];
+      const updatedHospitals = prevSnap.hospitals.map((h) =>
+        h.id === hospitalId ? { ...h, status: "DECLINED" as const, declineReason: reason } : h
+      );
+      const nextBest = pickBestHospital(updatedHospitals, prevSnap.cases, hospitalId);
+
+      setState((prev) => {
+        const declinedHosp = prev.hospitals.find((h) => h.id === hospitalId);
+        return {
+          ...prev,
+          hospitals: prev.hospitals.map((h) => {
+            if (h.id === hospitalId) return { ...h, status: "DECLINED", declineReason: reason };
+            if (nextBest && h.id === nextBest.id) return { ...h, status: "REROUTED" };
+            return h;
+          }),
+          cases: updateActiveCase(
+            (c) => ({
+              ...c,
+              status: "HOSPITAL_DECLINED",
+              assignedHospitalId: null,
+              recommendedHospitalId: nextBest?.id ?? null,
+              lastUpdatedAt: ts,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "REROUTE",
+                  summary: `${declinedHosp?.name ?? hospitalId} declined (${reason}). Recommending ${
+                    nextBest?.name ?? "District Control manual dispatch"
+                  }`,
+                  evidenceRef: `[Hospital Status · ${ts}]`,
+                  reasoning: nextBest
+                    ? `Selected ${nextBest.name}: ${nextBest.traumaBeds} beds, ICU OPEN, ${effectiveEta(nextBest)}m ETA. Awaiting responder approval.`
+                    : "No automated trauma capacity with open ICU remaining — escalate to District Control.",
+                  requiresApproval: Boolean(nextBest),
+                  approved: false,
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            }),
+            prev
+          ),
+        };
+      });
+
+      void runAgentBackend("reroute_after_decline", updatedHospitals, {
+        ...curCase,
+        status: "HOSPITAL_DECLINED",
+        assignedHospitalId: null,
+      });
+      toast.error(
+        nextBest
+          ? `Hospital declined — approve reroute to ${nextBest.shortName}`
+          : "All hospitals full/declined — escalate to District Control"
+      );
+    },
+    [runAgentBackend, updateActiveCase]
+  );
+
+  const approveReroute = useCallback(() => {
+    const current = stateRef.current;
+    const curCase =
+      current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+    const targetId = curCase.recommendedHospitalId;
+    const hosp = current.hospitals.find((h) => h.id === targetId);
+    if (!targetId || !hosp) return;
+    const ts = nowIst();
+
+    setState((prev) => ({
+      ...prev,
+      hospitals: prev.hospitals.map((h) =>
+        h.id === targetId
+          ? { ...h, status: "ACCEPTED", traumaBeds: Math.max(0, h.traumaBeds - 1) }
+          : h
+      ),
+      cases: updateActiveCase(
+        (c) => ({
+          ...c,
+          status: "ACCEPTED",
+          assignedHospitalId: targetId,
+          lastUpdatedAt: ts,
+          // Mark ALL pending reroute traces approved so banner never gets stuck
+          traces: c.traces.map((t) =>
+            t.requiresApproval && !t.approved ? { ...t, approved: true } : t
+          ),
+        }),
+        prev
+      ),
+    }));
+    toast.success(`Reroute approved — ${hosp.shortName} notified`);
+  }, [updateActiveCase]);
+
+  const cycleHospitalTraffic = useCallback(
+    (hospitalId: string, nextStatus?: TrafficStatus) => {
+      const ts = nowIst();
+      const prevSnap = stateRef.current;
+      const curCase =
+        prevSnap.cases.find((c) => c.tagId === prevSnap.activeTagId) ?? prevSnap.cases[0];
+      const target = prevSnap.hospitals.find((h) => h.id === hospitalId);
+      if (!target) return;
+
+      const currIdx = TRAFFIC_CYCLE.findIndex(
+        (item) => item.status === (target.trafficStatus ?? "CLEAR")
+      );
+      const picked = nextStatus
+        ? TRAFFIC_CYCLE.find((item) => item.status === nextStatus) ?? TRAFFIC_CYCLE[0]
+        : TRAFFIC_CYCLE[(currIdx + 1) % TRAFFIC_CYCLE.length];
+
+      const updatedHospitals = prevSnap.hospitals.map((h) =>
+        h.id === hospitalId
+          ? { ...h, trafficStatus: picked.status, trafficDelayMin: picked.delay }
+          : h
+      );
+      const best = pickBestHospital(updatedHospitals, prevSnap.cases);
+      const summary = `${target.shortName} (${target.corridorName ?? "route"}): ${picked.label}`;
+      const reasoning = best
+        ? `Rescored hospitals by traffic-adjusted ETA. Recommending ${best.shortName} (${effectiveEta(best)}m total, ${best.traumaBeds} beds).`
+        : "No unblocked hospital with open beds available — manual dispatch review required.";
+
+      setState((prev) => ({
+        ...prev,
+        hospitals: updatedHospitals,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            recommendedHospitalId: best?.id ?? c.recommendedHospitalId,
+            lastUpdatedAt: ts,
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "HOSPITAL_SCORE",
+                summary,
+                evidenceRef: "[Traffic Corridor · Simulated]",
+                reasoning,
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          }),
+          prev
+        ),
+      }));
+      toast.info(`${target.shortName}: ${picked.label}`);
+      void runAgentBackend("traffic_rescore", updatedHospitals, {
+        ...curCase,
+        recommendedHospitalId: best?.id ?? curCase.recommendedHospitalId,
+      });
+    },
+    [runAgentBackend, updateActiveCase]
+  );
+
+  const hospitalAccept = useCallback(
+    (hospitalId: string) => {
+      const current = stateRef.current;
+      const curCase =
+        current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+      if (!curCase.triage) {
+        toast.warning("Set triage priority on Capture before accepting incoming trauma.");
+        return;
+      }
+      const ts = nowIst();
+      const hosp = current.hospitals.find((h) => h.id === hospitalId);
+      setState((prev) => ({
+        ...prev,
+        hospitals: prev.hospitals.map((h) =>
+          h.id === hospitalId
+            ? { ...h, status: "ACCEPTED", traumaBeds: Math.max(0, h.traumaBeds - 1) }
+            : h
+        ),
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            status: "ACCEPTED",
+            assignedHospitalId: hospitalId,
+            lastUpdatedAt: ts,
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "HOSPITAL_SCORE",
+                summary: `${hosp?.name ?? hospitalId} accepted incoming request for ${c.tagId}`,
+                evidenceRef: `[ER Desk · ${ts}]`,
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          }),
+          prev
+        ),
+      }));
+      toast.success("Hospital accepted incoming patient");
+    },
+    [updateActiveCase]
+  );
+
+  const triggerDeterioration = useCallback(
+    (
+      label: string,
+      note: string,
+      source: ClinicalObservation["source"] = "VOICE_RESPONDER"
+    ) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => {
+            const nextVersion = c.alertVersion + 1;
+            const obs: ClinicalObservation = {
+              id: uid("obs"),
+              bodyZone: "head",
+              label,
+              severityFlag: "RED_FLAG",
+              notes: note,
+              source,
+              verified: true,
+              verifiedBy: "Responder-1",
+              timestamp: ts,
+              alertVersion: nextVersion,
+            };
+            return {
+              ...c,
+              triage: "RED",
+              status: "DETERIORATION_UPDATE",
+              alertVersion: nextVersion,
+              requiresFreshAck: true,
+              lastUpdatedAt: ts,
+              clinicalObservations: [obs, ...c.clinicalObservations],
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "ALERT_V2",
+                  summary: `Escalated to Alert v${nextVersion}: ${label}`,
+                  evidenceRef: `[${source} · ${ts}]`,
+                  reasoning:
+                    "Critical danger sign reported mid-transport. Hospital must issue fresh acknowledgement.",
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            };
+          },
+          prev
+        ),
+      }));
+      toast.error(`Alert escalated: ${label} — fresh hospital ack required`);
+    },
+    [updateActiveCase]
+  );
+
+  const hospitalAcknowledgeUpdate = useCallback(
+    (actor = "ER Desk") => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            status: "RE_ACKNOWLEDGED",
+            requiresFreshAck: false,
+            lastUpdatedAt: ts,
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "ALERT_V2",
+                summary: `${actor} re-acknowledged Alert v${c.alertVersion}`,
+                evidenceRef: `[ER Desk · ${ts}]`,
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          }),
+          prev
+        ),
+      }));
+      toast.success("Fresh acknowledgement recorded");
+    },
+    [updateActiveCase]
+  );
+
+  const scanQrArrival = useCallback(
+    (rawInput: string, confirmedBy: string) => {
+      const current = stateRef.current;
+      const curCase =
+        current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+      const cleaned = rawInput.trim().toUpperCase().split("|")[0];
+      const expected = curCase.tagId.toUpperCase();
+      const ts = nowIst();
+
+      if (cleaned !== expected) {
+        const msg = `TAG MISMATCH: Scanned ${cleaned || "EMPTY"}, expected ${expected}. Arrival NOT recorded.`;
+        setState((prev) => ({
+          ...prev,
+          cases: updateActiveCase(
+            (c) => ({
+              ...c,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "QR_CHECK",
+                  summary: `BLOCKED wrong QR scan: ${cleaned || "EMPTY"} ≠ ${expected}`,
+                  evidenceRef: "[QR Scanner · SAFETY GUARD]",
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            }),
+            prev
+          ),
+        }));
+        toast.error(msg);
+        return { ok: false, message: msg };
+      }
+
+      if (!curCase.assignedHospitalId) {
+        const msg = "NO ASSIGNED HOSPITAL: Accept or approve reroute before recording arrival.";
+        toast.warning(msg);
+        return { ok: false, message: msg };
+      }
+
+      if (curCase.requiresFreshAck) {
+        const msg = `ACK PENDING: Acknowledge Alert v${curCase.alertVersion} update before finalizing arrival.`;
+        toast.warning(msg);
+        return { ok: false, message: msg };
+      }
+
+      const hosp = current.hospitals.find((h) => h.id === curCase.assignedHospitalId);
+      const hospName = hosp?.name ?? "Assigned Hospital";
+      const msg = `VERIFIED: ${expected} received at ${hospName} (${ts}).`;
+
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            status: "ARRIVED_QR_VERIFIED",
+            arrivedAt: ts,
+            arrivedHospital: hospName,
+            arrivedConfirmedBy: confirmedBy,
+            lastUpdatedAt: ts,
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "QR_CHECK",
+                summary: `Physical QR handoff confirmed: ${expected} at ${hospName}`,
+                evidenceRef: `[QR_VERIFIED · ${ts} · ${confirmedBy}]`,
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          }),
+          prev
+        ),
+      }));
+      // Best-effort backend verification log (keeps offline scanning fast & reliable)
+      void fetch("/api/agent/verify-qr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rawQr: rawInput,
+          expectedTagId: expected,
+          assignedHospitalId: curCase.assignedHospitalId,
+          assignedHospitalName: hospName,
+          requiresFreshAck: curCase.requiresFreshAck,
+          alertVersion: curCase.alertVersion,
+          confirmedBy,
+        }),
+      }).catch(() => {});
+      toast.success(msg);
+      return { ok: true, message: msg };
+    },
+    [updateActiveCase]
+  );
+
+  const addTrace = useCallback(
+    (trace: Omit<AgentTrace, "id" | "timestamp">) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            traces: [{ ...trace, id: uid("tr"), timestamp: ts }, ...c.traces],
+          }),
+          prev
+        ),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const submitFamilyInquiry = useCallback(
+    (input: {
+      reporterName: string;
+      contact: string;
+      query: string;
+      language: "hi-IN" | "en-IN";
+      matchedTagId?: string | null;
+    }) => {
+      const num = 101 + stateRef.current.familyInquiries.length;
+      const inq: FamilyInquiry = {
+        id: `INQ-${num}`,
+        reporterName: input.reporterName.trim() || "Family member",
+        contact: input.contact.trim(),
+        query: input.query.trim(),
+        language: input.language,
+        matchedTagId: input.matchedTagId ?? null,
+        status: "OPEN",
+        createdAt: nowIst(),
+      };
+      setState((prev) => ({
+        ...prev,
+        familyInquiries: [inq, ...prev.familyInquiries],
+      }));
+      toast.success(`Inquiry ${inq.id} logged for Help Desk / Police Liaison review`);
+      return inq;
+    },
+    []
+  );
+
+  const answerStatusQuestion = useCallback((_question: string) => {
+    const current = stateRef.current;
+    const c = current.cases.find((x) => x.tagId === current.activeTagId) ?? current.cases[0];
+    const hosp = current.hospitals.find((h) => h.id === c.assignedHospitalId);
+    const eta = hosp ? effectiveEta(hosp) : 6;
+    if (c.status === "ARRIVED_QR_VERIFIED") {
+      return {
+        answerHi: `हाँ। ${c.arrivedHospital ?? "अस्पताल"} ने ${c.arrivedAt} बजे क्यूआर टैग ${c.tagId} से पहुँचने की पुष्टि की।`,
+        answerEn: `Yes. ${c.arrivedHospital ?? "Hospital"} confirmed physical arrival of ${c.tagId} via QR scan at ${c.arrivedAt}.`,
+        evidence: `[QR_VERIFIED · ${c.arrivedAt} · ${c.arrivedConfirmedBy ?? "ER Desk"}]`,
+      };
+    }
+    if (c.status === "DETERIORATION_UPDATE") {
+      return {
+        answerHi: `अभी नहीं। ${hosp?.name ?? "अस्पताल"} को अपडेटेड अलर्ट v${c.alertVersion} भेजा गया है। नई पुष्टि और क्यूआर स्कैन बाकी है।`,
+        answerEn: `Not yet. Updated alert v${c.alertVersion} sent to ${hosp?.name ?? "hospital"}. Fresh acknowledgement and QR arrival scan are still pending.`,
+        evidence: `[ALERT_V${c.alertVersion} · REQUIRES_FRESH_ACK]`,
+      };
+    }
+    if (c.status === "ACCEPTED" || c.status === "RE_ACKNOWLEDGED") {
+      return {
+        answerHi: `${hosp?.name ?? "अस्पताल"} ने अनुरोध स्वीकार किया है। पहुँचने की क्यूआर पुष्टि अभी बाकी है (अनुमानित ${eta} मिनट)।`,
+        answerEn: `${hosp?.name ?? "Hospital"} has accepted (${eta} min ETA). Physical QR arrival confirmation is still pending.`,
+        evidence: `[STATUS: ${c.status} · NOT_QR_VERIFIED]`,
+      };
+    }
+    if (c.status === "HOSPITAL_DECLINED") {
+      const rec = current.hospitals.find((h) => h.id === c.recommendedHospitalId);
+      return {
+        answerHi: `निकटतम अस्पताल ने मना किया है। ${rec?.name ?? "वैकल्पिक अस्पताल"} के लिए आपकी मंज़ूरी बाकी है।`,
+        answerEn: `Closest hospital declined. Reroute to ${rec?.name ?? "backup hospital"} is awaiting approval.`,
+        evidence: `[HOSPITAL_DECLINED · REROUTE_PENDING]`,
+      };
+    }
+    return {
+      answerHi: `टैग ${c.tagId} अभी घटनास्थल पर दर्ज है। अस्पताल की पुष्टि अभी नहीं हुई है।`,
+      answerEn: `Case ${c.tagId} is at scene. Hospital confirmation is still pending.`,
+      evidence: `[STATUS: ${c.status} · ${c.location.source}]`,
+    };
+  }, []);
+
+  const resetDemo = useCallback(() => {
+    const fresh: PersistedState = {
+      cases: makeInitialCases(nowIst()),
+      activeTagId: "SJ-042",
+      hospitals: INITIAL_HOSPITALS,
+      familyInquiries: [],
+      offlineQueue: [],
+      simulateOffline: false,
+      darkMode: stateRef.current.darkMode,
+    };
+    setState(fresh);
+    toast.success("Demo reset to central Kanpur (SJ-042, SJ-019, SJ-043)");
+  }, []);
+
+  return (
+    <SanjayContext.Provider
+      value={{
+        ...state,
+        activeCase,
+        setDarkMode,
+        setSimulateOffline,
+        flushOfflineQueue,
+        selectCase,
+        createNewCase,
+        updateLocation,
+        setTriage,
+        setConsciousness,
+        verifyObservation,
+        addObservation,
+        addIdTrait,
+        applyVisionCapture,
+        logIdVaultAccess,
+        sendPreAlert,
+        hospitalDecline,
+        cycleHospitalTraffic,
+        approveReroute,
+        hospitalAccept,
+        triggerDeterioration,
+        hospitalAcknowledgeUpdate,
+        scanQrArrival,
+        addTrace,
+        submitFamilyInquiry,
+        answerStatusQuestion,
+        resetDemo,
+      }}
+    >
+      {children}
+    </SanjayContext.Provider>
+  );
+}
+
+export function useSanjay() {
+  const ctx = useContext(SanjayContext);
+  if (!ctx) throw new Error("useSanjay must be used inside SanjayProvider");
+  return ctx;
+}

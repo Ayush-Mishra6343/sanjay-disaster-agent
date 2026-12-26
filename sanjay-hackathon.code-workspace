@@ -1,0 +1,19 @@
+{
+  "folders": [
+    {
+      "name": "SANJAY (Hackathon App)",
+      "path": "."
+    },
+    {
+      "name": "ECC Reference (2.2.3)",
+      "path": "../ECC"
+    },
+    {
+      "name": "Lemo Opuscar (Motion Graphics)",
+      "path": "../lemo-opuscar"
+    }
+  ],
+  "settings": {
+    "files.eol": "\n"
+  }
+}

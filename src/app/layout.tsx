@@ -1,0 +1,72 @@
+import type { Metadata } from "next";
+import { IBM_Plex_Sans, IBM_Plex_Sans_Devanagari, JetBrains_Mono } from "next/font/google";
+import { Toaster } from "sonner";
+import { SanjayProvider } from "@/lib/sanjay-store";
+import { AppShell } from "@/components/app-shell";
+import "./globals.css";
+
+const ibmPlexSans = IBM_Plex_Sans({
+  subsets: ["latin"],
+  variable: "--font-ibm-plex-sans",
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+});
+
+const ibmPlexDevanagari = IBM_Plex_Sans_Devanagari({
+  subsets: ["devanagari"],
+  variable: "--font-ibm-plex-devanagari",
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-jetbrains-mono",
+  weight: ["400", "500", "600"],
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "SANJAY — Emergency Coordination",
+  description:
+    "Calm, precision disaster-response coordination: field injury intake, OSRM street routing, Sarvam multilingual voice, and QR-verified hospital arrival.",
+};
+
+// Pre-hydration theme sync to eliminate light-mode flash on reload
+const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('sanjay_state_v6_kanpur');if(raw){var p=JSON.parse(raw);if(p&&p.darkMode===false){document.documentElement.classList.remove('dark');}}}catch(e){}})();`;
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`dark ${ibmPlexSans.variable} ${ibmPlexDevanagari.variable} ${jetbrainsMono.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body suppressHydrationWarning>
+        <SanjayProvider>
+          <AppShell>{children}</AppShell>
+          <Toaster
+            position="top-center"
+            offset={64}
+            toastOptions={{
+              style: {
+                background: "var(--bg-surface-elevated)",
+                color: "var(--text-primary)",
+                border: "1px solid var(--border-strong)",
+                boxShadow: "var(--shadow-panel)",
+              },
+              className: "font-sans text-xs rounded-xl",
+            }}
+          />
+        </SanjayProvider>
+      </body>
+    </html>
+  );
+}

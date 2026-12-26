@@ -1,0 +1,318 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+/* Ensure Tailwind v4 dark: utilities respond to our .dark class toggle */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* SANJAY — Atmospheric VisionOS / Arc Dark Glass Design System
+   - Rich ambient depth, soft diffused atmospheric pools, true optical frosted glass
+   - Large crisp IBM Plex Sans + Devanagari + JetBrains Mono hierarchy
+   - Semantic triage accents (Red / Amber / Green) shine cleanly over luminous neutral glass */
+
+:root {
+  --bg-canvas: #eef1f6;
+  --bg-surface: rgba(255, 255, 255, 0.72);
+  --bg-surface-elevated: rgba(255, 255, 255, 0.88);
+  --bg-glass: rgba(255, 255, 255, 0.68);
+  --bg-glass-strong: rgba(255, 255, 255, 0.84);
+  --bg-card-inner: rgba(255, 255, 255, 0.65);
+  --bg-subtle: rgba(15, 23, 42, 0.055);
+  --bg-subtle-hover: rgba(15, 23, 42, 0.095);
+  --border-hairline: rgba(15, 23, 42, 0.09);
+  --border-glass: rgba(255, 255, 255, 0.88);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+  --shadow-float: 0 22px 54px -18px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.06);
+  --shadow-panel: 0 18px 46px -22px rgba(15, 23, 42, 0.16), 0 2px 10px rgba(15, 23, 42, 0.04);
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #5b6779;
+
+  --triage-red: #dc2626;
+  --triage-red-fill: #dc2626;
+  --triage-red-soft: rgba(220, 38, 38, 0.12);
+  --triage-red-border: rgba(220, 38, 38, 0.3);
+  --triage-amber: #b45309;
+  --triage-amber-fill: #d97706;
+  --triage-amber-on-fill: #ffffff;
+  --triage-amber-soft: rgba(217, 119, 6, 0.14);
+  --triage-amber-border: rgba(217, 119, 6, 0.3);
+  --triage-green: #047857;
+  --triage-green-fill: #059669;
+  --triage-green-soft: rgba(5, 150, 105, 0.13);
+  --triage-green-border: rgba(5, 150, 105, 0.3);
+  --triage-black: #0f172a;
+
+  --accent-ops: #0284c7;
+  --accent-ops-fill: #0284c7;
+  --accent-ops-soft: rgba(2, 132, 199, 0.12);
+  --accent-ops-border: rgba(2, 132, 199, 0.3);
+
+  --vignette-edge: rgba(226, 232, 240, 0.42);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dark {
+  --bg-canvas: #07090f;
+  --bg-surface: rgba(255, 255, 255, 0.048);
+  --bg-surface-elevated: rgba(26, 30, 42, 0.9);
+  --bg-glass: rgba(255, 255, 255, 0.05);
+  --bg-glass-strong: rgba(18, 22, 32, 0.72);
+  --bg-card-inner: rgba(255, 255, 255, 0.042);
+  --bg-subtle: rgba(255, 255, 255, 0.065);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.11);
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-glass: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+  --shadow-float: 0 28px 70px -20px rgba(0, 0, 0, 0.8), 0 4px 18px rgba(0, 0, 0, 0.42);
+  --shadow-panel: 0 24px 60px -24px rgba(0, 0, 0, 0.72), 0 2px 14px rgba(0, 0, 0, 0.38);
+  --text-primary: #f5f7fb;
+  --text-secondary: #cbd5e1;
+  --text-muted: #93a1b5;
+
+  --triage-red: #ff6b6b;
+  --triage-red-fill: #ef4444;
+  --triage-red-soft: rgba(239, 68, 68, 0.16);
+  --triage-red-border: rgba(248, 113, 113, 0.38);
+  --triage-amber: #fcd34d;
+  --triage-amber-fill: #f59e0b;
+  --triage-amber-on-fill: #0b0e14;
+  --triage-amber-soft: rgba(245, 158, 11, 0.16);
+  --triage-amber-border: rgba(251, 191, 36, 0.36);
+  --triage-green: #5eead4;
+  --triage-green-fill: #10b981;
+  --triage-green-soft: rgba(16, 185, 129, 0.16);
+  --triage-green-border: rgba(52, 211, 153, 0.36);
+  --triage-black: #050609;
+
+  --accent-ops: #7dd3fc;
+  --accent-ops-fill: #0ea5e9;
+  --accent-ops-soft: rgba(56, 189, 248, 0.16);
+  --accent-ops-border: rgba(125, 211, 252, 0.36);
+  --vignette-edge: rgba(4, 6, 12, 0.54);
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-line: var(--border-hairline);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --font-sans: var(--font-ibm-plex-sans), var(--font-ibm-plex-devanagari), "IBM Plex Sans", "IBM Plex Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--border-hairline);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  accent-color: var(--accent-ops-fill);
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-ops-fill);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-ops-soft);
+  color: var(--text-primary);
+}
+
+.font-mono-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* VisionOS-style atmospheric backdrop behind non-map pages */
+.ambient-grid {
+  background-image:
+    radial-gradient(ellipse 65% 50% at 12% 8%, rgba(56, 189, 248, 0.14), transparent 65%),
+    radial-gradient(ellipse 55% 45% at 88% 18%, rgba(167, 139, 250, 0.12), transparent 62%),
+    radial-gradient(ellipse 50% 45% at 50% 96%, rgba(14, 165, 233, 0.09), transparent 62%);
+  background-attachment: fixed;
+}
+.dark .ambient-grid {
+  background-image:
+    radial-gradient(ellipse 62% 48% at 14% 6%, rgba(56, 189, 248, 0.16), transparent 64%),
+    radial-gradient(ellipse 52% 44% at 86% 16%, rgba(139, 92, 246, 0.15), transparent 62%),
+    radial-gradient(ellipse 55% 40% at 45% 98%, rgba(239, 68, 68, 0.09), transparent 60%);
+  background-attachment: fixed;
+}
+
+/* True visionOS Single-Layer Glass — brighter top specular edge, softer sides/bottom */
+.glass-sheet {
+  background: var(--bg-glass-strong);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.7), var(--glass-rim);
+}
+:root:not(.dark) .glass-sheet {
+  border-color: rgba(15, 23, 42, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 22px 48px -16px rgba(15, 23, 42, 0.16), var(--glass-rim);
+}
+
+/* Primary Workspace Translucent Glass Pane */
+.surface-panel {
+  background: var(--bg-surface);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-top-color: rgba(255, 255, 255, 0.18);
+  box-shadow: var(--shadow-panel), var(--glass-rim);
+}
+:root:not(.dark) .surface-panel {
+  border-color: rgba(15, 23, 42, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.92);
+}
+
+.surface-solid {
+  background: var(--bg-surface-elevated);
+  backdrop-filter: blur(24px);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-float);
+}
+
+@keyframes sanjayBreathe {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+.aura-breathe {
+  animation: sanjayBreathe 10s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes beaconPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.beacon-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: beaconPulse 2.4s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+
+@keyframes voiceWave {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+
+.voice-bar-wave {
+  animation: voiceWave 0.72s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.map-vignette {
+  background: radial-gradient(ellipse at center, transparent 58%, var(--vignette-edge) 100%);
+}
+
+/* Restored anatomical BodyMap sizing & hover polish */
+.sanjay-body-svg svg {
+  max-height: 360px;
+  width: auto;
+  height: 100%;
+  overflow: visible;
+}
+.sanjay-body-svg svg path {
+  cursor: pointer;
+  transition: opacity 150ms var(--ease-out), filter 160ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .sanjay-body-svg svg path:hover {
+    opacity: 0.86;
+    filter: brightness(1.14);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+/* Scoped zoom control placement */
+.spatial-home-map .maplibregl-ctrl-bottom-left {
+  left: 16px;
+  bottom: 16px;
+}
+.spatial-home-map .maplibregl-ctrl-top-right {
+  top: 76px;
+  right: 364px;
+}
+@media (max-width: 1023px) {
+  .spatial-home-map .maplibregl-ctrl-top-right {
+    top: 118px;
+    right: 12px;
+  }
+}
+.maplibregl-ctrl-group {
+  background: var(--bg-glass-strong);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-float);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.dark .maplibregl-ctrl-icon {
+  filter: invert(1) opacity(0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-bar-wave,
+  .aura-breathe,
+  .beacon-ring,
+  .animate-ping,
+  .animate-pulse {
+    animation: none;
+  }
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  .no-print {
+    display: none;
+  }
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+}
