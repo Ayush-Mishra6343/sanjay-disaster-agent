@@ -29,6 +29,7 @@ import {
   type LiveStateEnvelope,
 } from "./sanjay-sync";
 
+import { extractQrTagId } from "./qr-payload";
 import {
   getKanpurFallbackSector,
   isValidKanpurCoord,
@@ -2149,7 +2150,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       const current = stateRef.current;
       const curCase =
         current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
-      const cleaned = rawInput.trim().toUpperCase().split("|")[0];
+      const cleaned = extractQrTagId(rawInput);
       const expected = curCase.tagId.toUpperCase();
       const ts = nowIst();
 

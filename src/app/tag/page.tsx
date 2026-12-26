@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Printer, Scissors } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSanjay } from "@/lib/sanjay-store";
+import { buildWristbandQrUrl } from "@/lib/qr-payload";
 
 function triageBadgeClass(triage: string): string {
   switch (triage) {
@@ -23,21 +25,26 @@ function triageBadgeClass(triage: string): string {
 
 export default function PrintableTagsPage() {
   const { activeCase, cases, selectCase } = useSanjay();
+  const [origin, setOrigin] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   const tags = [
     {
       tagId: activeCase.tagId,
-      role: "PRIMARY WRIST TAG",
+      role: "PATIENT WRISTBAND",
       triage: activeCase.triage ?? "UNASSIGNED",
       version: `v${activeCase.alertVersion}`,
-      note: "Hand this physical tag to your teammate for live webcam arrival scan on /hospital.",
+      note: "Scan with any phone camera to view status & injuries · Scan at Hospitals to confirm arrival.",
     },
     {
       tagId: "SJ-999",
-      role: "TEST DECOY · MISMATCH CHECK",
+      role: "TEST DECOY · WRONG-PATIENT CHECK",
       triage: "YELLOW",
       version: "DECOY",
-      note: "Scan this decoy first on /hospital to confirm the system blocks wrong-patient handoffs.",
+      note: "Wrong-patient test tag — scan at Hospitals to prove mix-ups are blocked.",
     },
   ];
 
@@ -46,10 +53,10 @@ export default function PrintableTagsPage() {
       <div className="no-print surface-panel rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">
-            Thermal Offline QR Wrist Tags
+            Patient QR Wristbands
           </h1>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            High-contrast offline wrist tags formatted for fast ER webcam scanning and printing.
+          <p className="text-xs text-[var(--text-muted)] mt-0.5 max-w-xl">
+            Attach to the patient at the scene. Scanning with any phone opens their rescue status &amp; triage summary (zero private ID clues inside the QR); scanning at Hospital Reception verifies arrival and blocks mix-ups.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -75,6 +82,7 @@ export default function PrintableTagsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {tags.map((t) => {
           const payload = `${t.tagId}|${t.triage}`;
+          const qrUrl = buildWristbandQrUrl(payload, origin);
           return (
             <div key={t.tagId} className="space-y-2">
               <div className="bg-[#FFFFFF] text-[#09090B] border border-dashed border-[#A1A1AA] rounded-lg p-6 flex flex-col gap-5 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.65)] print:shadow-none print:border-2 print:border-black print:rounded-none">
@@ -97,10 +105,10 @@ export default function PrintableTagsPage() {
                   </span>
                 </div>
 
-                {/* High-Quiet-Zone Scanner-Optimized Code (white border + crisp #000 modules) */}
+                {/* Smart URL QR Code (works with any phone camera AND offline webcam scanner) */}
                 <div className="flex items-center justify-center py-4 bg-white">
                   <QRCodeSVG
-                    value={payload}
+                    value={qrUrl}
                     size={228}
                     level="M"
                     marginSize={4}
@@ -116,8 +124,12 @@ export default function PrintableTagsPage() {
                     <span className="font-medium">{t.version}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#71717A]">TOKEN</span>
+                    <span className="text-[#71717A]">ID CODE</span>
                     <span className="font-medium break-all leading-snug">{payload}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#71717A]">PRIVACY</span>
+                    <span className="font-medium text-[#047857]">No personal ID in QR</span>
                   </div>
                 </div>
 

@@ -17,6 +17,7 @@ import { BodyMap } from "@/components/body-map";
 import { OpsMap, mapTagForCase } from "@/components/ops-map";
 import { CaseStatusBadge, ProvenanceBadge } from "@/components/status-badges";
 import { canAcknowledgeHospitalUpdate, effectiveEta, isHospitalRequestPending, useSanjay } from "@/lib/sanjay-store";
+import { extractQrPayload, extractQrTagId } from "@/lib/qr-payload";
 import type { BodyZoneId, Hospital, TrafficStatus } from "@/lib/sanjay-types";
 import { cn } from "@/lib/utils";
 
@@ -38,11 +39,51 @@ function trafficMeta(status: TrafficStatus = "CLEAR", delay = 0) {
 }
 
 export default function SpatialHospitalErPage() {
-  const { activeCase, demoGeneration } = useSanjay();
-  return <HospitalEr key={`${demoGeneration}:${activeCase.tagId}`} />;
+  const { activeCase, cases, selectCase, demoGeneration } = useSanjay();
+  const [scannedNotice, setScannedNotice] = useState<{ ok: boolean; message: string; payload: string } | null>(null);
+  const consumedQrRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("qr");
+    if (!raw || consumedQrRef.current === raw) return;
+    consumedQrRef.current = raw;
+    const payload = extractQrPayload(raw);
+    const scannedTag = extractQrTagId(raw);
+    if (!scannedTag) return;
+
+    const match = cases.find((c) => c.tagId.toUpperCase() === scannedTag);
+    if (match) {
+      selectCase(match.tagId);
+      setScannedNotice({
+        ok: true,
+        payload,
+        message: `Opened from QR wristband ${match.tagId}. Review status & injuries below; tap Verify after hospital acceptance to confirm arrival.`,
+      });
+    } else {
+      setScannedNotice({
+        ok: false,
+        payload,
+        message: `QR tag ${scannedTag} is not in this device's active list (test decoy or different session). Tap Verify to check mismatch blocking.`,
+      });
+    }
+  }, [cases, selectCase]);
+
+  return (
+    <HospitalEr
+      key={`${demoGeneration}:${activeCase.tagId}`}
+      initialQr={scannedNotice?.payload ?? ""}
+      initialNotice={scannedNotice}
+    />
+  );
 }
 
-function HospitalEr() {
+function HospitalEr({
+  initialQr = "",
+  initialNotice = null,
+}: {
+  initialQr?: string;
+  initialNotice?: { ok: boolean; message: string; payload: string } | null;
+}) {
   const {
     activeCase,
     cases,
@@ -62,9 +103,11 @@ function HospitalEr() {
   const [selectedZone, setSelectedZone] = useState<BodyZoneId | null>(null);
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
   const [badgeInput, setBadgeInput] = useState("");
-  const [qrInput, setQrInput] = useState("");
+  const [qrInput, setQrInput] = useState(initialQr);
   const [qrVerifying, setQrVerifying] = useState(false);
-  const [scanResult, setScanResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [scanResult, setScanResult] = useState<{ ok: boolean; message: string } | null>(
+    initialNotice ? { ok: initialNotice.ok, message: initialNotice.message } : null
+  );
 
   const mountedRef = useRef(false);
   useEffect(() => {
@@ -73,6 +116,12 @@ function HospitalEr() {
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!initialNotice) return;
+    setQrInput(initialNotice.payload);
+    setScanResult({ ok: initialNotice.ok, message: initialNotice.message });
+  }, [initialNotice]);
 
   const canAcknowledge = canAcknowledgeHospitalUpdate(activeCase);
   const qrBlockedReason =

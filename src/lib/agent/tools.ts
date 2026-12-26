@@ -3,6 +3,7 @@
  * Single source of truth: tool schema, execution logic, and evidence format live together.
  */
 
+import { extractQrTagId } from "../qr-payload";
 import {
   extractActiveRedFlags,
   enforceNonDiagnosticLanguage,
@@ -206,7 +207,7 @@ export function runPlanReroute(
 /** Tool 4: Strict physical QR handoff gate (blocks mismatch, unassigned hospital, or unacked v2). */
 export function runVerifyQrHandoff(req: VerifyQrRequest): QrVerificationResult {
   const ts = nowIst();
-  const scannedTagId = req.rawQr.trim().toUpperCase().split("|")[0] ?? "";
+  const scannedTagId = extractQrTagId(req.rawQr);
   const expectedTagId = req.expectedTagId.trim().toUpperCase();
 
   if (!scannedTagId) {
