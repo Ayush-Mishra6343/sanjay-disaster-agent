@@ -50,8 +50,8 @@
 
 ---
 
-### `1:42–2:06` · Scene 6 — Sarvam Multilingual Voice + Safety Guard *(B-roll: ambulance rolling → Live `VoiceBar`)*
-**[ACTION: Tap `Speak` → ask in Hindi]**  
+### `1:42–2:06` · Scene 6 — Sarvam 23-Language Multilingual Voice + Safety Guard *(B-roll: ambulance rolling → Live `VoiceBar` + 11-language glass picker)*
+**[ACTION: Open the frosted-glass language picker (`23 STT · 11 TTS`) → briefly highlight Tamil, Bengali, Marathi, Hindi → click **Speak** in Hindi (or tap a Tamil prompt!)]**  
 **RESPONDER (LIVE VOICE — Hindi):**  
 > "संजय, क्या ये अस्पताल पहुँच गए?"
 
@@ -59,7 +59,7 @@
 > "अभी नहीं। अस्पताल ने अनुरोध स्वीकार किया है। पहुँचने की क्यूआर पुष्टि अभी बाकी है।"
 
 **VOICEOVER:**  
-> "That's Sarvam Saaras v4 hearing Hindi and English together, and Bulbul v4 Flash answering from live verified records — never guessing arrival. Now watch our safety guard inside the ambulance."
+> "Disasters don't happen in English only. With Sarvam Saaras v4 supporting 23 Indian languages and Bulbul v4 Flash speaking 11 of them live, responders can speak Hindi, Tamil, Bengali, Marathi, Telugu, or Gujarati — SANJAY auto-detects the language and answers right back from verified records, never guessing arrival. Now watch our safety guard inside the ambulance."
 
 **[ACTION: Say or type mixed-clause danger sign]**  
 **RESPONDER:**  
