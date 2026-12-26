@@ -17,6 +17,7 @@ import {
 import { OpsMap, type MapTagMarker, type MapViewMode } from "@/components/ops-map";
 import { VoiceBar } from "@/components/voice-bar";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 export default function SpatialCommandHome() {
@@ -74,11 +75,16 @@ export default function SpatialCommandHome() {
   const assignedHosp = hospitals.find(
     (h) => h.id === (activeCase.assignedHospitalId || activeCase.recommendedHospitalId)
   );
-  const pendingReroute = activeCase.traces.find((t) => t.requiresApproval && !t.approved);
+  const pendingReroute =
+    activeCase.recommendedHospitalId &&
+    activeCase.traces.find((t) => t.requiresApproval && !t.approved);
 
   const runFamilyMatch = async () => {
     const q = familyQuery.trim();
-    if (!q) return;
+    if (!q) {
+      toast.info("Enter clothing, watch, or tattoo clue to search.");
+      return;
+    }
     logIdVaultAccess(
       "POLICE_LIAISON",
       "Control Desk (Demo RBAC)",
@@ -475,11 +481,11 @@ export default function SpatialCommandHome() {
                     {tr.timestamp}
                   </span>
                 </div>
-                <p className="text-xs font-medium text-[var(--text-primary)] leading-snug">
+                <p className="text-xs font-medium text-[var(--text-primary)] leading-snug break-words [overflow-wrap:anywhere]">
                   {tr.summary}
                 </p>
                 {tr.reasoning && (
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed break-words [overflow-wrap:anywhere]">
                     {tr.reasoning}
                   </p>
                 )}

@@ -502,6 +502,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     close: () => void;
     active: boolean;
   } | null>(null);
+  const agentSeqRef = useRef<number>(0);
+  const agentAbortRef = useRef<AbortController | null>(null);
 
   const activeCase =
     state.cases.find((c) => c.tagId === state.activeTagId) ?? state.cases[0];
@@ -1110,10 +1112,17 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       hospitalsSnapshot: Hospital[],
       caseSnapshot: RescueCase
     ) => {
+      // Sequence + abort guard so stale slower /api/agent responses NEVER overwrite newer state
+      agentAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      agentAbortRef.current = ctrl;
+      const mySeq = ++agentSeqRef.current;
+
       try {
         const res = await fetch("/api/agent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
           body: JSON.stringify({
             goal,
             tagId: caseSnapshot.tagId,
@@ -1141,7 +1150,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             })),
           }),
         });
-        if (!res.ok) return;
+        if (!res.ok || mySeq !== agentSeqRef.current) return;
         const data = (await res.json()) as {
           engine: string;
           recommendedHospital?: { id: string; shortName?: string } | null;
@@ -1149,23 +1158,29 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           totalLatencyMs: number;
           trace?: { tool: string; executor: string; summary: string; latencyMs: number }[];
         };
+        if (mySeq !== agentSeqRef.current) return;
         const ts = nowIst();
         const steps = (data.trace ?? []).map((t) => `${t.tool} (${t.latencyMs}ms)`).join(" → ");
+        const cleanReasoning = String(data.reasoning ?? "")
+          .replace(/[#*_`>|]+/g, " ")
+          .replace(/\s{2,}/g, " ")
+          .trim()
+          .slice(0, 420);
         setState((prev) => ({
           ...prev,
           cases: prev.cases.map((c) => {
             if (c.tagId !== caseSnapshot.tagId) return c;
-            // Prevent duplicate REROUTE banner race: attach reasoning to existing trace instead of duplicating requiresApproval
+            const recId = data.recommendedHospital ? data.recommendedHospital.id : null;
             return {
               ...c,
-              recommendedHospitalId: data.recommendedHospital?.id ?? c.recommendedHospitalId,
+              recommendedHospitalId: recId,
               traces: [
                 {
                   id: uid("tr"),
                   stepType: "HOSPITAL_SCORE",
                   summary: `Agent [${data.engine}]: ${steps || "rescored hospitals"}`,
                   evidenceRef: `[POST /api/agent · ${data.totalLatencyMs}ms]`,
-                  reasoning: data.reasoning,
+                  reasoning: cleanReasoning,
                   requiresApproval: false,
                   timestamp: ts,
                 },
@@ -1251,7 +1266,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
     const targetId = curCase.recommendedHospitalId;
     const hosp = current.hospitals.find((h) => h.id === targetId);
-    if (!targetId || !hosp) return;
+    if (!targetId || !hosp || hosp.status === "DECLINED" || hosp.icuFull || hosp.trafficStatus === "BLOCKED") {
+      toast.warning("No eligible open hospital available — escalate to District Control.");
+      return;
+    }
     const ts = nowIst();
 
     setState((prev) => ({
@@ -1311,7 +1329,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         cases: updateActiveCase(
           (c) => ({
             ...c,
-            recommendedHospitalId: best?.id ?? c.recommendedHospitalId,
+            recommendedHospitalId: best?.id ?? null,
             lastUpdatedAt: ts,
             traces: [
               {

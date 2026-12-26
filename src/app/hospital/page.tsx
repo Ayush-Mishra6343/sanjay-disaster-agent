@@ -244,7 +244,7 @@ export default function SpatialHospitalErPage() {
                         )}
                       </div>
                       <div className="text-xs text-[var(--text-muted)] font-mono-nums">
-                        {h.traumaBeds} beds · ICU {h.icuFull ? "Full" : "Open"} ·{" "}
+                        {h.traumaBeds === 1 ? "1 bed" : `${h.traumaBeds} beds`} · ICU {h.icuFull ? "Full" : "Open"} ·{" "}
                         {h.corridorName ?? "Main corridor"}
                       </div>
                     </div>
@@ -301,21 +301,21 @@ export default function SpatialHospitalErPage() {
                 .sort((a, b) => b.alertVersion - a.alertVersion)
                 .map((obs) => (
                   <div key={obs.id} className="py-3.5 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 text-sm font-medium">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <span className="inline-flex items-start gap-2 text-sm font-medium min-w-0 break-words [overflow-wrap:anywhere]">
                         <span
                           className={cn(
-                            "h-2 w-2 rounded-full",
+                            "h-2 w-2 rounded-full shrink-0 mt-1.5",
                             obs.severityFlag === "RED_FLAG" ? "bg-[#dc2626]" : "bg-[#d97706]"
                           )}
                         />
-                        {obs.label}
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{obs.label}</span>
                       </span>
-                      <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                      <span className="font-mono-nums text-[10px] text-[var(--text-muted)] shrink-0">
                         {obs.timestamp}
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)] pl-4">{obs.notes}</p>
+                    <p className="text-xs text-[var(--text-secondary)] pl-4 break-words [overflow-wrap:anywhere]">{obs.notes}</p>
                     <p className="font-mono-nums text-[11px] text-[var(--text-muted)] pl-4">
                       {obs.verified ? "Verified" : "Unverified draft"} · v{obs.alertVersion}
                     </p>

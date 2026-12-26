@@ -447,10 +447,11 @@ export function OpsMap({
     // Hospital pill markers
     hospitals.forEach((h) => {
       const el = document.createElement("div");
+      const isBlocked = h.trafficStatus === "BLOCKED";
       const isDeclined = h.status === "DECLINED";
-      const isAccepted = h.status === "ACCEPTED";
-      const isRec = h.status === "REROUTED" || h.id === recommendedHospitalId;
-      const bg = isDeclined
+      const isAccepted = h.status === "ACCEPTED" && !isBlocked;
+      const isRec = (h.status === "REROUTED" || h.id === recommendedHospitalId) && !isBlocked;
+      const bg = isDeclined || isBlocked
         ? "#7f1d1d"
         : isAccepted
         ? "#047857"
@@ -460,7 +461,7 @@ export function OpsMap({
         ? "#181d27"
         : "#0f172a";
 
-      const iconKind = isDeclined
+      const iconKind = isDeclined || isBlocked
         ? "declined"
         : isAccepted
         ? "accepted"

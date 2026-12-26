@@ -297,7 +297,9 @@ export default function SpatialFieldStudio() {
             >
               <Send className="h-3.5 w-3.5" />
               {targetHospital
-                ? `Alert ${targetHospital.shortName} · ${effectiveEta(targetHospital)}m`
+                ? targetHospital.trafficStatus === "BLOCKED"
+                  ? `Alert ${targetHospital.shortName} · Blocked`
+                  : `Alert ${targetHospital.shortName} · ${effectiveEta(targetHospital)}m`
                 : "Alert Hospital"}
             </Button>
           </div>
@@ -508,9 +510,9 @@ export default function SpatialFieldStudio() {
                               obs.severityFlag === "RED_FLAG" ? "bg-[#ef4444]" : "bg-[#f59e0b]"
                             )}
                           />
-                          <span className="text-sm font-semibold">{obs.label}</span>
+                          <span className="text-sm font-semibold break-words [overflow-wrap:anywhere]">{obs.label}</span>
                         </div>
-                        <p className="text-xs text-[var(--text-secondary)] pl-4">{obs.notes}</p>
+                        <p className="text-xs text-[var(--text-secondary)] pl-4 break-words [overflow-wrap:anywhere]">{obs.notes}</p>
                         <div className="text-[11px] font-mono-nums text-[var(--text-muted)] pl-4">
                           {BODY_ZONES.find((z) => z.id === obs.bodyZone)?.label} ·{" "}
                           {obs.verified ? "Medic checked" : "Auto-logged"}
