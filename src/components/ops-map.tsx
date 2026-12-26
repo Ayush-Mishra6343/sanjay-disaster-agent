@@ -3,6 +3,11 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl from "maplibre-gl";
 import type { Hospital, LocationState } from "@/lib/sanjay-types";
+import {
+  KANPUR_CENTER,
+  KANPUR_MAX_BOUNDS,
+  isValidKanpurCoord,
+} from "@/lib/kanpur-geo";
 
 export type MapViewMode = "overview" | "focus" | "flat";
 
@@ -559,13 +564,18 @@ function OpsMapInner({
 
     let map: maplibregl.Map;
     try {
+      const safeLat = isValidKanpurCoord(location.lat, location.lng) ? location.lat : KANPUR_CENTER.lat;
+      const safeLng = isValidKanpurCoord(location.lat, location.lng) ? location.lng : KANPUR_CENTER.lng;
       map = new maplibregl.Map({
         container: containerRef.current,
         style: initialStyleRef.current,
-        center: [location.lng, location.lat],
-        zoom: viewMode === "overview" ? 14.3 : viewMode === "focus" ? 15.6 : 13.9,
-        pitch: viewMode === "overview" ? 56 : viewMode === "focus" ? 62 : 0,
-        bearing: viewMode === "overview" ? -18 : viewMode === "focus" ? -26 : 0,
+        center: [safeLng, safeLat],
+        zoom: viewMode === "overview" ? 13.6 : viewMode === "focus" ? 15.2 : 13.6,
+        minZoom: 11.4,
+        maxZoom: 18.5,
+        maxBounds: KANPUR_MAX_BOUNDS,
+        pitch: viewMode === "overview" ? 50 : viewMode === "focus" ? 60 : 0,
+        bearing: viewMode === "overview" ? -14 : viewMode === "focus" ? -24 : 0,
         maxPitch: 75,
         attributionControl: false,
       });
@@ -669,7 +679,9 @@ function OpsMapInner({
     markersRef.current = [];
 
     const activeSelectedId = selectedTagId || tagId;
-    const tagList: MapTagMarker[] =
+    const safeLocLat = isValidKanpurCoord(location.lat, location.lng) ? location.lat : KANPUR_CENTER.lat;
+    const safeLocLng = isValidKanpurCoord(location.lat, location.lng) ? location.lng : KANPUR_CENTER.lng;
+    const rawTags: MapTagMarker[] =
       allTags && allTags.length > 0
         ? allTags
         : [
@@ -677,14 +689,17 @@ function OpsMapInner({
               id: tagId,
               label: tagId,
               landmark: location.landmark,
-              lat: location.lat,
-              lng: location.lng,
-              severity: "RED",
+              lat: safeLocLat,
+              lng: safeLocLng,
+              severity: "UNTRIAGED",
               stage: "On Scene",
               etaLabel: "",
               accuracyM: location.accuracyM,
             },
           ];
+    // Never place markers or extend map bounds with out-of-Kanpur or Null Island (0, 0) coordinates
+    const tagList: MapTagMarker[] = rawTags.filter((t) => isValidKanpurCoord(t.lat, t.lng));
+    const safeHospitals = hospitals.filter((h) => isValidKanpurCoord(h.lat, h.lng));
 
     // Render tags: 3D vertical pin stems + target rings in overview/focus; crisp pill in flat mode
     tagList.forEach((t) => {
@@ -912,31 +927,35 @@ function OpsMapInner({
         // Compute exact 3D camera directly inside fitBounds (no cancelling easeTo!)
         const bounds = new maplibregl.LngLatBounds();
         tagList.forEach((t) => bounds.extend([t.lng, t.lat]));
-        hospitals.forEach((h) => bounds.extend([h.lng, h.lat]));
+        safeHospitals.forEach((h) => bounds.extend([h.lng, h.lat]));
 
-        map.fitBounds(bounds, {
-          padding: applyPad
-            ? { top: 155, bottom: 235, left: 305, right: 405 }
-            : { top: 120, bottom: 185, left: 36, right: 36 },
-          maxZoom: applyPad ? 13.15 : 12.2,
-          pitch: 40,
-          bearing: -8,
-          duration: 600,
-        });
+        if (!bounds.isEmpty()) {
+          map.fitBounds(bounds, {
+            padding: applyPad
+              ? { top: 155, bottom: 235, left: 305, right: 405 }
+              : { top: 120, bottom: 185, left: 36, right: 36 },
+            maxZoom: applyPad ? 13.15 : 12.2,
+            pitch: 40,
+            bearing: -8,
+            duration: 600,
+          });
+        }
       } else {
         const bounds = new maplibregl.LngLatBounds();
         tagList.forEach((t) => bounds.extend([t.lng, t.lat]));
-        hospitals.forEach((h) => bounds.extend([h.lng, h.lat]));
+        safeHospitals.forEach((h) => bounds.extend([h.lng, h.lat]));
 
-        map.fitBounds(bounds, {
-          padding: applyPad
-            ? { top: 110, bottom: 155, left: 265, right: 365 }
-            : { top: 56, bottom: 64, left: 40, right: 40 },
-          maxZoom: 14.2,
-          pitch: 0,
-          bearing: 0,
-          duration: 650,
-        });
+        if (!bounds.isEmpty()) {
+          map.fitBounds(bounds, {
+            padding: applyPad
+              ? { top: 110, bottom: 155, left: 265, right: 365 }
+              : { top: 56, bottom: 64, left: 40, right: 40 },
+            maxZoom: 14.2,
+            pitch: 0,
+            bearing: 0,
+            duration: 650,
+          });
+        }
       }
     }
     return () => {

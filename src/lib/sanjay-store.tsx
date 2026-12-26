@@ -29,7 +29,35 @@ import {
   type LiveStateEnvelope,
 } from "./sanjay-sync";
 
-export const STORAGE_KEY = "sanjay_state_v7_kanpur";
+import {
+  getKanpurFallbackSector,
+  isValidKanpurCoord,
+} from "./kanpur-geo";
+
+export const STORAGE_KEY = "sanjay_state_v8_kanpur";
+
+/** Resolve broadcast sync room: explicit `?room=code` for 2-device demos, otherwise isolated per browser session so strangers never pollute the map. */
+function resolveSyncChannelName(): string {
+  if (typeof window === "undefined") return "sanjay-ops-isolated";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawRoom = (params.get("room") || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24);
+    if (rawRoom) {
+      window.sessionStorage.setItem("sanjay_sync_room", rawRoom);
+      return `sanjay-ops-room-${rawRoom}`;
+    }
+    const savedRoom = window.sessionStorage.getItem("sanjay_sync_room");
+    if (savedRoom) return `sanjay-ops-room-${savedRoom}`;
+    let sid = window.sessionStorage.getItem("sanjay_session_id");
+    if (!sid) {
+      sid = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      window.sessionStorage.setItem("sanjay_session_id", sid);
+    }
+    return `sanjay-ops-sess-${sid}`;
+  } catch {
+    return "sanjay-ops-isolated";
+  }
+}
 const STATIC_INIT_TS = "00:00:00 IST";
 
 function nowIst(): string {
@@ -572,9 +600,24 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               mergedHospitals.push(seed);
             }
           }
+          const sanitizedCases = parsed.cases.map((c, idx) => {
+            if (isValidKanpurCoord(c.location?.lat, c.location?.lng)) return c;
+            const sec = getKanpurFallbackSector(idx);
+            return {
+              ...c,
+              location: {
+                ...c.location,
+                lat: sec.lat,
+                lng: sec.lng,
+                accuracyM: 0,
+                source: "DEMO_LOCATION" as const,
+                landmark: sec.landmark,
+              },
+            };
+          });
           setState({
-            cases: parsed.cases,
-            activeTagId: parsed.activeTagId ?? parsed.cases[0].tagId,
+            cases: sanitizedCases,
+            activeTagId: parsed.activeTagId ?? sanitizedCases[0].tagId,
             hospitals: mergedHospitals,
             familyInquiries: Array.isArray(parsed.familyInquiries) ? parsed.familyInquiries : [],
             offlineQueue: Array.isArray(parsed.offlineQueue) ? parsed.offlineQueue : [],
@@ -667,7 +710,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   // Shared cross-device Supabase Realtime Broadcast (privacy-minimal status only)
   useEffect(() => {
     if (!hydrated) return;
-    const sync = createBroadcastSync("sanjay-ops-live", (env) => {
+    const sync = createBroadcastSync(resolveSyncChannelName(), (env) => {
       if (env.senderId === clientIdRef.current) return;
       suppressNextBroadcastRef.current = true;
       setState((prev) => {
@@ -699,6 +742,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           };
         });
         for (const remote of remoteMap.values()) {
+          const fallbackSector = getKanpurFallbackSector(mergedCases.length);
           mergedCases.push({
             tagId: remote.tagId,
             triage: remote.triage,
@@ -709,11 +753,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             assignedHospitalId: remote.assignedHospitalId,
             recommendedHospitalId: remote.recommendedHospitalId,
             location: {
-              lat: 0,
-              lng: 0,
+              lat: fallbackSector.lat,
+              lng: fallbackSector.lng,
               accuracyM: 0,
               source: remote.location?.source ?? "DEMO_LOCATION",
-              landmark: "Synced status only (coarse)",
+              landmark: "Kanpur (synced)",
               updatedAt: remote.lastUpdatedAt,
             },
             clinicalObservations: [],
@@ -776,17 +820,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       // Distinct real Kanpur demo sectors so 10+ simultaneous tags spread cleanly across the map
       const idx = current.cases.length;
       const hasRealCoords = opts?.lat !== undefined && opts?.lng !== undefined;
-      const DEMO_SECTORS = [
-        { lat: 26.4712, lng: 80.2965, landmark: "Kakadeo Crossing, Kanpur (Demo)" },
-        { lat: 26.4865, lng: 80.3125, landmark: "Swaroop Nagar North, Kanpur (Demo)" },
-        { lat: 26.4785, lng: 80.3340, landmark: "Civil Lines, Kanpur (Demo)" },
-        { lat: 26.4622, lng: 80.3210, landmark: "Govind Nagar East, Kanpur (Demo)" },
-        { lat: 26.4848, lng: 80.3282, landmark: "Tilak Nagar, Kanpur (Demo)" },
-        { lat: 26.4680, lng: 80.2920, landmark: "Shastri Nagar, Kanpur (Demo)" },
-        { lat: 26.4910, lng: 80.3010, landmark: "Kalyanpur Link Rd, Kanpur (Demo)" },
-        { lat: 26.4605, lng: 80.3035, landmark: "Kidwai Nagar West, Kanpur (Demo)" },
-      ];
-      const sector = DEMO_SECTORS[idx % DEMO_SECTORS.length];
+      const sector = getKanpurFallbackSector(idx);
       const lat = opts?.lat ?? sector.lat;
       const lng = opts?.lng ?? sector.lng;
       const locationSource: LocationState["source"] = hasRealCoords

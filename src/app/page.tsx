@@ -362,7 +362,7 @@ export default function SpatialCommandHome() {
               const shortLabel =
                 c.personProfile?.summaryLine?.split("·")[0]?.trim() ||
                 c.clinicalObservations[0]?.label ||
-                c.location.landmark.split(",")[0];
+                c.location.landmark.split(/[,(]/)[0].trim();
               return (
                 <button
                   key={c.tagId}
@@ -433,8 +433,8 @@ export default function SpatialCommandHome() {
         className={cn(
           "fixed right-4 w-[min(336px,calc(100vw-32px))] flex-col glass-sheet rounded-2xl overflow-hidden",
           mobileSheetOpen
-            ? "flex top-[114px] bottom-[156px] z-40 bg-[var(--bg-surface-elevated)]/95 lg:bg-transparent lg:top-[74px] lg:bottom-[120px] lg:z-20"
-            : "hidden lg:flex lg:top-[74px] lg:bottom-[120px] lg:z-20"
+            ? "flex top-[114px] bottom-[156px] z-40 bg-[var(--bg-surface-elevated)]/95 lg:bg-transparent lg:top-[74px] lg:bottom-[136px] lg:z-20"
+            : "hidden lg:flex lg:top-[74px] lg:bottom-[136px] lg:z-20"
         )}
       >
         {/* Case Hero Header */}
@@ -522,7 +522,7 @@ export default function SpatialCommandHome() {
         </div>
 
         {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-6 space-y-3">
           {tab === "trace" &&
             activeCase.traces.map((tr) => {
               const href = traceEvidenceHref(tr.evidenceRef, tr.stepType);
