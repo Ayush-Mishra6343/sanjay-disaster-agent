@@ -231,6 +231,34 @@ body {
   transform-origin: center;
 }
 
+@keyframes sanjay-sonar {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.sanjay-sonar-ring {
+  position: relative;
+}
+.sanjay-sonar-ring::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  animation: sanjay-sonar 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
 .map-vignette {
   background: radial-gradient(ellipse at center, transparent 58%, var(--vignette-edge) 100%);
 }

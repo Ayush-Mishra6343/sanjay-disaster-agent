@@ -275,7 +275,8 @@ function build3DTagElement(
   stem.style.cssText = `width:2px;height:${stemHeight}px;background:linear-gradient(to bottom, ${color}, rgba(255,255,255,0.75));`;
 
   const ring = document.createElement("div");
-  ring.style.cssText = `width:${ringSize}px;height:${ringSize}px;border-radius:999px;border:${isSelected ? "2.5px" : "1.5px"} solid ${isSelected ? "#ffffff" : color};background:${color}22;box-shadow:0 0 18px ${color}55;margin-top:-${ringSize / 2}px;display:flex;align-items:center;justify-content:center;`;
+  ring.className = isSelected ? "sanjay-sonar-ring" : "";
+  ring.style.cssText = `color:${color};width:${ringSize}px;height:${ringSize}px;border-radius:999px;border:${isSelected ? "2.5px" : "1.5px"} solid ${isSelected ? "#ffffff" : color};background:${color}22;box-shadow:0 0 18px ${color}55;margin-top:-${ringSize / 2}px;display:flex;align-items:center;justify-content:center;`;
 
   const dot = document.createElement("div");
   dot.style.cssText = `width:7px;height:7px;border-radius:999px;background:${color};box-shadow:0 0 0 2px rgba(255,255,255,0.9);`;
@@ -347,16 +348,21 @@ export function OpsMap({
       routeDrawRef.current();
     };
 
-    map.on("load", syncLayers);
+    map.on("load", () => {
+      syncLayers();
+      routeDrawRef.current();
+    });
     map.on("style.load", syncLayers);
     const routeDrawnRef = { current: false };
     map.on("idle", () => {
       if (!map.isStyleLoaded()) return;
       const missingBldg = viewModeRef.current !== "flat" && !map.getLayer("sanjay-3d-buildings");
-      const missingRoute = !routeDrawnRef.current && !map.getLayer("sanjay-route-layer");
-      if (missingBldg || missingRoute) {
+      if (missingBldg) {
+        ensure3DBuildings(map, darkModeRef.current, viewModeRef.current !== "flat");
+      }
+      if (!routeDrawnRef.current && !map.getLayer("sanjay-route-layer")) {
         routeDrawnRef.current = true;
-        syncLayers();
+        routeDrawRef.current();
       }
     });
 
@@ -620,24 +626,20 @@ export function OpsMap({
           essential: true,
         });
       } else if (viewMode === "overview" && activeTag) {
-        // Asymmetric padding guarantees ALL 5 Kanpur hospitals + ALL tags stay visible outside side cards & VoiceBar
+        // Compute exact 3D camera directly inside fitBounds (no cancelling easeTo!)
         const bounds = new maplibregl.LngLatBounds();
         tagList.forEach((t) => bounds.extend([t.lng, t.lat]));
         hospitals.forEach((h) => bounds.extend([h.lng, h.lat]));
 
         map.fitBounds(bounds, {
           padding: applyPad
-            ? { top: 132, bottom: 205, left: 288, right: 378 }
-            : { top: 112, bottom: 165, left: 32, right: 32 },
-          maxZoom: applyPad ? 13.5 : 12.6,
-          duration: 650,
+            ? { top: 155, bottom: 235, left: 305, right: 405 }
+            : { top: 120, bottom: 185, left: 36, right: 36 },
+          maxZoom: applyPad ? 13.15 : 12.2,
+          pitch: 40,
+          bearing: -8,
+          duration: 600,
         });
-        map.once("moveend", () => {
-          if (viewModeRef.current === "overview") {
-            map.easeTo({ pitch: 44, bearing: -12, duration: 450, essential: true });
-          }
-        });
-        map.easeTo({ pitch: 44, bearing: -12, duration: 500, essential: true });
       } else {
         const bounds = new maplibregl.LngLatBounds();
         tagList.forEach((t) => bounds.extend([t.lng, t.lat]));

@@ -318,9 +318,10 @@ export function MediaWorkspace({
         <button
           type="button"
           onClick={() => photoInputRef.current?.click()}
-          className="inline-flex shrink-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer whitespace-nowrap"
+          className="inline-flex shrink-0 text-[11px] sm:text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer whitespace-nowrap"
         >
-          + Upload
+          <span className="sm:hidden">+ Img</span>
+          <span className="hidden sm:inline">+ Upload</span>
         </button>
       </div>
 

@@ -367,7 +367,7 @@ export default function SpatialCommandHome() {
         className={cn(
           "fixed right-4 w-[min(336px,calc(100vw-32px))] flex-col glass-sheet rounded-2xl overflow-hidden",
           mobileSheetOpen
-            ? "flex top-[114px] bottom-[156px] z-40 lg:top-[74px] lg:bottom-[120px] lg:z-20"
+            ? "flex top-[114px] bottom-[156px] z-40 bg-[var(--bg-surface-elevated)]/95 lg:bg-transparent lg:top-[74px] lg:bottom-[120px] lg:z-20"
             : "hidden lg:flex lg:top-[74px] lg:bottom-[120px] lg:z-20"
         )}
       >
