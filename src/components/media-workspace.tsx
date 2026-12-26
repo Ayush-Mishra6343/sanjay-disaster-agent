@@ -28,21 +28,25 @@ interface MediaEvidence {
 }
 
 interface MediaWorkspaceProps {
+  activeTagId?: string;
   observations: ClinicalObservation[];
   idTraits: IdTrait[];
   showIdTraits?: boolean;
   selectedZone: BodyZoneId | null;
   initialPhotoThumb?: string | null;
   onSelectZone: (zone: BodyZoneId) => void;
-  onVisionExtract: (payload: {
-    personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
-    suggestedTriage: Exclude<TriageLevel, null> | null;
-    triageReason?: string | null;
-    photoThumb?: string | null;
-    observations: { bodyZone: BodyZoneId; label: string; severityFlag: "RED_FLAG" | "CAUTION" | "INFO"; notes: string; box?: [number, number, number, number] }[];
-    idTraits: { category: IdTrait["category"]; bodyZone: BodyZoneId; description: string; color: string; conditionNote?: string }[];
-    sourceLabel: string;
-  }) => void;
+  onVisionExtract: (
+    payload: {
+      personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
+      suggestedTriage: Exclude<TriageLevel, null> | null;
+      triageReason?: string | null;
+      photoThumb?: string | null;
+      observations: { bodyZone: BodyZoneId; label: string; severityFlag: "RED_FLAG" | "CAUTION" | "INFO"; notes: string; box?: [number, number, number, number] }[];
+      idTraits: { category: IdTrait["category"]; bodyZone: BodyZoneId; description: string; color: string; conditionNote?: string }[];
+      sourceLabel: string;
+    },
+    targetTagId?: string
+  ) => void;
 }
 
 interface SampleCardSpec {
@@ -276,6 +280,7 @@ const MODE_TABS: { id: MediaMode; label: string; icon: typeof ImagePlus }[] = [
 ];
 
 export function MediaWorkspace({
+  activeTagId,
   observations,
   idTraits,
   showIdTraits = false,
@@ -285,6 +290,8 @@ export function MediaWorkspace({
   onVisionExtract,
 }: MediaWorkspaceProps) {
   const prefersReducedMotion = useReducedMotion();
+  const activeTagIdRef = useRef<string | undefined>(activeTagId);
+  activeTagIdRef.current = activeTagId;
   const [mode, setMode] = useState<MediaMode>("photo");
   const [evidence, setEvidence] = useState<MediaEvidence[]>([]);
   const [activePhoto, setActivePhoto] = useState<string | null>(initialPhotoThumb);
@@ -345,6 +352,7 @@ export function MediaWorkspace({
   }, [activeVideoUrl]);
 
   const runVision = async (dataUrl: string, kind: "photo" | "video_frame" | "camera") => {
+    const capturedTagId = activeTagIdRef.current;
     setAnalyzing(true);
     try {
       const mimeMatch = /^data:(image\/(?:jpeg|png|webp));base64,/i.exec(dataUrl);
@@ -358,6 +366,10 @@ export function MediaWorkspace({
         makeThumbnail(dataUrl),
       ]);
       const data = await res.json().catch(() => ({}));
+      // Discard stale Vision responses if responder switched patient tags while waiting.
+      if (capturedTagId !== undefined && activeTagIdRef.current !== capturedTagId) {
+        return;
+      }
       if (!res.ok) {
         toast.error(
           res.status === 429
@@ -373,15 +385,18 @@ export function MediaWorkspace({
         return;
       }
       if (res.ok && (data.personProfile || data.observations?.length || data.idTraits?.length)) {
-        onVisionExtract({
-          personProfile: data.personProfile ?? null,
-          suggestedTriage: data.suggestedTriage ?? null,
-          triageReason: data.triageReason ?? null,
-          photoThumb: thumb,
-          observations: data.observations ?? [],
-          idTraits: data.idTraits ?? [],
-          sourceLabel: `Gemini Vision (${kind})`,
-        });
+        onVisionExtract(
+          {
+            personProfile: data.personProfile ?? null,
+            suggestedTriage: data.suggestedTriage ?? null,
+            triageReason: data.triageReason ?? null,
+            photoThumb: thumb,
+            observations: data.observations ?? [],
+            idTraits: data.idTraits ?? [],
+            sourceLabel: `Gemini Vision (${kind})`,
+          },
+          capturedTagId
+        );
         toast.success(
           data.personProfile
             ? `Auto-tagged person & logged ${data.observations?.length ?? 0} injury finding(s)`
@@ -391,7 +406,9 @@ export function MediaWorkspace({
         toast.info("No injuries or traits detected — tap the Body Map to add manually.");
       }
     } catch {
-      toast.error("Vision endpoint unreachable — pin manually on the Body Map");
+      if (capturedTagId === undefined || activeTagIdRef.current === capturedTagId) {
+        toast.error("Vision endpoint unreachable — pin manually on the Body Map");
+      }
     } finally {
       setAnalyzing(false);
     }

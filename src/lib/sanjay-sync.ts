@@ -3,7 +3,14 @@
  * Gracefully no-ops in local-only mode when Supabase env vars are unset.
  */
 
-import type { Hospital, ClinicalObservation, RescueCase } from "./sanjay-types";
+import type {
+  CaseStatus,
+  ClinicalObservation,
+  GpsSource,
+  Hospital,
+  RescueCase,
+  TriageLevel,
+} from "./sanjay-types";
 import { getBrowserSupabase, isSupabaseConfigured } from "./supabase-client";
 
 export interface SyncHandlers {
@@ -51,49 +58,44 @@ export function subscribeToCaseSync(
 
 /**
  * Lightweight cross-device Supabase Realtime Broadcast channel.
- * Security invariant: strips restricted idTraits, idAuditLog, and photoThumb from
- * unauthenticated anon broadcast packets so PostgreSQL RLS on the Restricted ID Vault
- * is NEVER bypassed. Uses monotonic `sentAt` to prevent stale overwrites.
+ * Security invariant: strips clinicalObservations, idTraits, idAuditLog, photoThumb,
+ * personProfile, traces, publicMatchTokens, coordinates/landmarks, activeTagId,
+ * and familyInquiries from unauthenticated anon broadcast packets.
+ * Uses monotonic `sentAt` to prevent stale overwrites.
  */
-import type { FamilyInquiry } from "./sanjay-types";
+export interface BroadcastCaseSummary {
+  tagId: string;
+  triage: TriageLevel;
+  status: CaseStatus;
+  alertVersion: number;
+  requiresFreshAck: boolean;
+  assignedHospitalId: string | null;
+  recommendedHospitalId: string | null;
+  location: { source: GpsSource };
+  lastUpdatedAt: string;
+}
 
-export type RedactedRescueCase = Omit<RescueCase, "idTraits" | "idAuditLog" | "photoThumb">;
+export type RedactedRescueCase = BroadcastCaseSummary;
 
 export interface LiveStateEnvelope {
   senderId: string;
   sentAt: number;
-  activeTagId: string;
-  cases: RedactedRescueCase[];
+  cases: BroadcastCaseSummary[];
   hospitals: Hospital[];
-  familyInquiries: FamilyInquiry[];
 }
 
-export function redactCasesForBroadcast(cases: RescueCase[]): RedactedRescueCase[] {
-  return cases.map(({ idTraits, idAuditLog: _a, photoThumb: _p, ...clinical }) => {
-    void _a;
-    void _p;
-    // Derive coarse non-PII descriptor words so remote /family can find leads WITHOUT leaking Restricted ID Vault records
-    const tokenSet = new Set<string>(clinical.publicMatchTokens ?? []);
-    for (const t of idTraits) {
-      tokenSet.add(t.category.toLowerCase());
-      const words = `${t.description} ${t.color}`
-        .toLowerCase()
-        .split(/[^a-z0-9\u0900-\u097F]+/)
-        .filter((w) => w.length >= 3);
-      for (const w of words.slice(0, 6)) tokenSet.add(w);
-    }
-    if (clinical.personProfile?.summaryLine) {
-      const pWords = clinical.personProfile.summaryLine
-        .toLowerCase()
-        .split(/[^a-z0-9\u0900-\u097F]+/)
-        .filter((w) => w.length >= 3);
-      for (const w of pWords.slice(0, 10)) tokenSet.add(w);
-    }
-    return {
-      ...clinical,
-      publicMatchTokens: Array.from(tokenSet).slice(0, 28),
-    };
-  });
+export function redactCasesForBroadcast(cases: RescueCase[]): BroadcastCaseSummary[] {
+  return cases.map((c) => ({
+    tagId: c.tagId,
+    triage: c.triage,
+    status: c.status,
+    alertVersion: c.alertVersion,
+    requiresFreshAck: c.requiresFreshAck,
+    assignedHospitalId: c.assignedHospitalId,
+    recommendedHospitalId: c.recommendedHospitalId,
+    location: { source: c.location.source },
+    lastUpdatedAt: c.lastUpdatedAt,
+  }));
 }
 
 export function createBroadcastSync(

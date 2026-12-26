@@ -32,11 +32,20 @@ self.addEventListener("install", (event) => {
   );
 });
 
+function offlineResponse() {
+  return new Response("Offline", {
+    status: 503,
+    headers: { "Content-Type": "text/plain" },
+  });
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then(async (keys) => {
       await Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys
+          .filter((key) => key !== CACHE_NAME && key !== TILE_CACHE_NAME)
+          .map((key) => caches.delete(key))
       );
       await self.clients.claim();
     })
@@ -78,8 +87,8 @@ self.addEventListener("fetch", (event) => {
             }
             return res;
           })
-          .catch(() => cached);
-        return cached || networkPromise;
+          .catch(() => cached || offlineResponse());
+        return cached || (await networkPromise) || offlineResponse();
       })
     );
     return;
@@ -110,7 +119,7 @@ self.addEventListener("fetch", (event) => {
             }
             return response;
           })
-          .catch(() => caches.match(request));
+          .catch(async () => (await caches.match(request)) || offlineResponse());
       })
     );
     return;
@@ -134,7 +143,9 @@ self.addEventListener("fetch", (event) => {
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
-          return caches.match("/");
+          const shell = await caches.match("/");
+          if (shell) return shell;
+          return offlineResponse();
         })
     );
   }

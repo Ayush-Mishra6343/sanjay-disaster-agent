@@ -1,13 +1,14 @@
 import { NextRequest } from "next/server";
-import { z } from "zod";
 import { enforceRateLimit, secureJson } from "@/lib/security/rate-limit";
 
-const CoordSchema = z.object({
-  fromLat: z.coerce.number().min(-90).max(90),
-  fromLng: z.coerce.number().min(-180).max(180),
-  toLat: z.coerce.number().min(-90).max(90),
-  toLng: z.coerce.number().min(-180).max(180),
-});
+function parseStrictCoord(raw: string | null, min: number, max: number): number | null {
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return num;
+}
 
 function fallbackArc(
   fromLat: number,
@@ -36,21 +37,17 @@ export async function GET(req: NextRequest) {
   if (limited) return limited;
 
   const sp = req.nextUrl.searchParams;
-  const parsed = CoordSchema.safeParse({
-    fromLat: sp.get("fromLat"),
-    fromLng: sp.get("fromLng"),
-    toLat: sp.get("toLat"),
-    toLng: sp.get("toLng"),
-  });
+  const fromLat = parseStrictCoord(sp.get("fromLat"), -90, 90);
+  const fromLng = parseStrictCoord(sp.get("fromLng"), -180, 180);
+  const toLat = parseStrictCoord(sp.get("toLat"), -90, 90);
+  const toLng = parseStrictCoord(sp.get("toLng"), -180, 180);
 
-  if (!parsed.success) {
+  if (fromLat === null || fromLng === null || toLat === null || toLng === null) {
     return secureJson(
       { error: "Invalid coordinates", code: "VALIDATION_ERROR" },
       { status: 400 }
     );
   }
-
-  const { fromLat, fromLng, toLat, toLng } = parsed.data;
   const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
 
   try {

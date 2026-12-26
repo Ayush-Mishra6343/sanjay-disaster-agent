@@ -5,29 +5,38 @@ import { Printer, Scissors } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSanjay } from "@/lib/sanjay-store";
 
+function triageBadgeClass(triage: string): string {
+  switch (triage) {
+    case "RED":
+      return "bg-[#dc2626] text-white";
+    case "GREEN":
+      return "bg-[#047857] text-white";
+    case "BLACK":
+      return "bg-[#09090b] text-white";
+    case "AMBER":
+    case "YELLOW":
+      return "bg-[#f59e0b] text-[#0b0e14]";
+    default:
+      return "bg-[#27272a] text-white";
+  }
+}
+
 export default function PrintableTagsPage() {
   const { activeCase } = useSanjay();
-
-  const primaryZone = activeCase.clinicalObservations[0]?.bodyZone;
-  const primarySlug = primaryZone
-    ? primaryZone.toUpperCase().replace(/[^A-Z0-9]+/g, "-")
-    : "ASSESSMENT";
 
   const tags = [
     {
       tagId: activeCase.tagId,
       role: "PRIMARY WRIST TAG",
       triage: activeCase.triage ?? "UNASSIGNED",
-      summary: `v${activeCase.alertVersion}|${primarySlug}`,
-      coords: `${activeCase.location.lat.toFixed(4)},${activeCase.location.lng.toFixed(4)}`,
+      version: `v${activeCase.alertVersion}`,
       note: "Hand this physical tag to your teammate for live webcam arrival scan on /hospital.",
     },
     {
       tagId: "SJ-999",
       role: "TEST DECOY · MISMATCH CHECK",
       triage: "YELLOW",
-      summary: "v1|WRONG-TAG-TEST",
-      coords: "26.4792,80.3117",
+      version: "DECOY",
       note: "Scan this decoy first on /hospital to confirm the system blocks wrong-patient handoffs.",
     },
   ];
@@ -51,7 +60,7 @@ export default function PrintableTagsPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {tags.map((t) => {
-          const payload = `${t.tagId}|${t.triage}|${t.summary}|${t.coords}`;
+          const payload = `${t.tagId}|${t.triage}`;
           return (
             <div key={t.tagId} className="space-y-2">
               <div className="bg-[#FFFFFF] text-[#09090B] border border-dashed border-[#A1A1AA] rounded-lg p-6 flex flex-col gap-5 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.65)] print:shadow-none print:border-2 print:border-black print:rounded-none">
@@ -66,13 +75,9 @@ export default function PrintableTagsPage() {
                     </div>
                   </div>
                   <span
-                    className={`px-2.5 py-1 rounded-[4px] font-mono-nums text-[11px] font-bold uppercase ${
-                      t.triage === "RED"
-                        ? "bg-[#DC2626] text-white"
-                        : t.triage === "UNASSIGNED"
-                        ? "bg-[#09090B] text-white"
-                        : "bg-[#F59E0B] text-[#09090B]"
-                    }`}
+                    className={`px-2.5 py-1 rounded-[4px] font-mono-nums text-[11px] font-bold uppercase ${triageBadgeClass(
+                      t.triage
+                    )}`}
                   >
                     {t.triage === "AMBER" ? "YELLOW" : t.triage}
                   </span>
@@ -86,11 +91,11 @@ export default function PrintableTagsPage() {
                 {/* Receipt Metadata Rows */}
                 <div className="border-t border-dashed border-[#09090B]/30 pt-3 space-y-1.5 font-mono-nums text-[11px]">
                   <div className="flex justify-between">
-                    <span className="text-[#71717A]">GPS</span>
-                    <span className="font-medium">{t.coords}</span>
+                    <span className="text-[#71717A]">ALERT</span>
+                    <span className="font-medium">{t.version}</span>
                   </div>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[#71717A]">PAYLOAD</span>
+                  <div className="flex justify-between">
+                    <span className="text-[#71717A]">TOKEN</span>
                     <span className="font-medium break-all leading-snug">{payload}</span>
                   </div>
                 </div>

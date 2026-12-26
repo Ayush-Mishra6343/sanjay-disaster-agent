@@ -436,8 +436,14 @@ interface SanjayContextValue extends PersistedState {
   setSimulateOffline: (offline: boolean) => void;
   flushOfflineQueue: () => void;
   selectCase: (tagId: string) => void;
-  createNewCase: (opts?: { landmark?: string; lat?: number; lng?: number }) => string;
-  updateLocation: (loc: Partial<LocationState>) => void;
+  createNewCase: (opts?: {
+    landmark?: string;
+    lat?: number;
+    lng?: number;
+    accuracyM?: number;
+    source?: LocationState["source"];
+  }) => string;
+  updateLocation: (loc: Partial<LocationState>, targetTagId?: string) => void;
   setTriage: (triage: TriageLevel) => void;
   acceptSuggestedTriage: () => void;
   setAgeGroup: (ageGroup: "adult" | "child") => void;
@@ -447,17 +453,23 @@ interface SanjayContextValue extends PersistedState {
   }) => void;
   setConsciousness: (c: RescueCase["consciousness"]) => void;
   verifyObservation: (id: string, actor?: string) => void;
-  addObservation: (obs: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion">) => void;
+  addObservation: (
+    obs: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion">,
+    targetTagId?: string
+  ) => void;
   addIdTrait: (trait: Omit<IdTrait, "id" | "timestamp">) => void;
-  applyVisionCapture: (payload: {
-    personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
-    suggestedTriage: Exclude<TriageLevel, null> | null;
-    triageReason?: string | null;
-    photoThumb?: string | null;
-    observations: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion" | "source" | "verified">[];
-    idTraits: Omit<IdTrait, "id" | "timestamp" | "source" | "verified">[];
-    sourceLabel: string;
-  }) => void;
+  applyVisionCapture: (
+    payload: {
+      personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
+      suggestedTriage: Exclude<TriageLevel, null> | null;
+      triageReason?: string | null;
+      photoThumb?: string | null;
+      observations: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion" | "source" | "verified">[];
+      idTraits: Omit<IdTrait, "id" | "timestamp" | "source" | "verified">[];
+      sourceLabel: string;
+    },
+    targetTagId?: string
+  ) => void;
   logIdVaultAccess: (actorRole: string, actorName: string, reason: string) => void;
   sendPreAlert: (hospitalId?: string) => void;
   hospitalDecline: (hospitalId: string, reason: string) => void;
@@ -520,12 +532,22 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   const activeCase =
     state.cases.find((c) => c.tagId === state.activeTagId) ?? state.cases[0];
 
-  const updateActiveCase = useCallback(
-    (updater: (c: RescueCase, prev: PersistedState) => RescueCase, prev: PersistedState): RescueCase[] => {
-      const targetId = prev.activeTagId;
+  const updateCaseById = useCallback(
+    (
+      targetId: string,
+      updater: (c: RescueCase, prev: PersistedState) => RescueCase,
+      prev: PersistedState
+    ): RescueCase[] => {
       return prev.cases.map((c) => (c.tagId === targetId ? updater(c, prev) : c));
     },
     []
+  );
+
+  const updateActiveCase = useCallback(
+    (updater: (c: RescueCase, prev: PersistedState) => RescueCase, prev: PersistedState): RescueCase[] => {
+      return updateCaseById(prev.activeTagId, updater, prev);
+    },
+    [updateCaseById]
   );
 
   useEffect(() => {
@@ -636,36 +658,76 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       broadcastRef.current.publish({
         senderId: clientIdRef.current,
         sentAt: Date.now(),
-        activeTagId: state.activeTagId,
         cases: redactCasesForBroadcast(state.cases),
         hospitals: state.hospitals,
-        familyInquiries: state.familyInquiries,
       });
     }
   }, [state, hydrated, browserOnline]);
 
-  // Shared cross-device Supabase Realtime Broadcast (redacted: NO idTraits / idAuditLog over anon!)
+  // Shared cross-device Supabase Realtime Broadcast (privacy-minimal status only)
   useEffect(() => {
     if (!hydrated) return;
     const sync = createBroadcastSync("sanjay-ops-live", (env) => {
       if (env.senderId === clientIdRef.current) return;
       suppressNextBroadcastRef.current = true;
       setState((prev) => {
-        const mergedCases: RescueCase[] = env.cases.map((remote) => {
-          const existing = prev.cases.find((c) => c.tagId === remote.tagId);
+        const remoteMap = new Map(env.cases.map((rc) => [rc.tagId, rc]));
+        // Merge by tagId: never delete a patient that exists locally and isn't in the remote packet
+        const mergedCases: RescueCase[] = prev.cases.map((existing) => {
+          const remote = remoteMap.get(existing.tagId);
+          if (!remote) return existing;
+          remoteMap.delete(existing.tagId);
+          // Never regress a locally QR-verified arrival from a broadcast packet
+          const nextStatus =
+            existing.status === "ARRIVED_QR_VERIFIED"
+              ? existing.status
+              : remote.status;
           return {
-            ...remote,
-            idTraits: existing?.idTraits ?? [],
-            idAuditLog: existing?.idAuditLog ?? [],
-            photoThumb: existing?.photoThumb ?? null,
+            ...existing,
+            triage: remote.triage,
+            status: nextStatus,
+            alertVersion: Math.max(existing.alertVersion, remote.alertVersion),
+            requiresFreshAck:
+              existing.status === "ARRIVED_QR_VERIFIED" ? false : remote.requiresFreshAck,
+            assignedHospitalId: remote.assignedHospitalId,
+            recommendedHospitalId: remote.recommendedHospitalId,
+            location: {
+              ...existing.location,
+              source: remote.location?.source ?? existing.location.source,
+            },
+            lastUpdatedAt: remote.lastUpdatedAt,
           };
         });
+        for (const remote of remoteMap.values()) {
+          mergedCases.push({
+            tagId: remote.tagId,
+            triage: remote.triage,
+            status: remote.status,
+            alertVersion: remote.alertVersion,
+            requiresFreshAck: remote.requiresFreshAck,
+            consciousness: "Unknown",
+            assignedHospitalId: remote.assignedHospitalId,
+            recommendedHospitalId: remote.recommendedHospitalId,
+            location: {
+              lat: 0,
+              lng: 0,
+              accuracyM: 0,
+              source: remote.location?.source ?? "DEMO_LOCATION",
+              landmark: "Synced status only (coarse)",
+              updatedAt: remote.lastUpdatedAt,
+            },
+            clinicalObservations: [],
+            idTraits: [],
+            idAuditLog: [],
+            traces: [],
+            lastUpdatedAt: remote.lastUpdatedAt,
+          });
+        }
         return {
           ...prev,
           cases: mergedCases,
-          activeTagId: env.activeTagId || prev.activeTagId,
+          // Never overwrite the remote device's activeTagId or local familyInquiries
           hospitals: env.hospitals,
-          familyInquiries: env.familyInquiries ?? prev.familyInquiries,
         };
       });
     });
@@ -701,16 +763,27 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const createNewCase = useCallback(
-    (opts?: { landmark?: string; lat?: number; lng?: number }) => {
+    (opts?: {
+      landmark?: string;
+      lat?: number;
+      lng?: number;
+      accuracyM?: number;
+      source?: LocationState["source"];
+    }) => {
       const current = stateRef.current;
       const newId = nextTagNumber(current.cases);
       const ts = nowIst();
       // Slight radial spread around Moti Jheel so newly added pins never stack on top of SJ-042
       const idx = current.cases.length;
-      const offsetLat = opts?.lat !== undefined ? 0 : ((idx % 3) - 1) * 0.0028;
-      const offsetLng = opts?.lng !== undefined ? 0 : (((idx + 1) % 3) - 1) * 0.0032;
+      const hasRealCoords = opts?.lat !== undefined && opts?.lng !== undefined;
+      const offsetLat = hasRealCoords ? 0 : ((idx % 3) - 1) * 0.0028;
+      const offsetLng = hasRealCoords ? 0 : (((idx + 1) % 3) - 1) * 0.0032;
       const lat = opts?.lat ?? Number((26.4758 + offsetLat).toFixed(4));
       const lng = opts?.lng ?? Number((80.3168 + offsetLng).toFixed(4));
+      const locationSource: LocationState["source"] = hasRealCoords
+        ? (opts?.source ?? "AUTO_GPS")
+        : "DEMO_LOCATION";
+      const accuracyM = hasRealCoords ? (opts?.accuracyM ?? 0) : 0;
       const bestHosp = pickBestHospital(current.hospitals, current.cases);
 
       const newCase: RescueCase = {
@@ -725,8 +798,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         location: {
           lat,
           lng,
-          accuracyM: 6,
-          source: "AUTO_GPS",
+          accuracyM,
+          source: locationSource,
           landmark: opts?.landmark || "Swaroop Nagar / Moti Jheel Sector, Kanpur",
           updatedAt: ts,
         },
@@ -737,8 +810,14 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           {
             id: uid("tr"),
             stepType: "GPS_LOCK",
-            summary: `Created ${newId} and pinned on Kanpur 3D map (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-            evidenceRef: "[Live Intake · NEW_TAG]",
+            summary:
+              locationSource === "DEMO_LOCATION"
+                ? `Created ${newId} at demo coordinates (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+                : `Created ${newId} and pinned on Kanpur 3D map (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+            evidenceRef:
+              locationSource === "DEMO_LOCATION"
+                ? "[Demo Coordinates · NOT_LIVE_GPS]"
+                : "[Live Intake · NEW_TAG]",
             timestamp: ts,
           },
         ],
@@ -758,6 +837,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
   const flushOfflineQueue = useCallback(() => {
     const current = stateRef.current;
+    const navigatorOnline = typeof navigator !== "undefined" ? navigator.onLine : browserOnline;
+    if (!browserOnline || !navigatorOnline) {
+      toast.warning("Still offline — reconnect to the network before flushing queued updates.");
+      return;
+    }
     const pendingItems = current.offlineQueue.filter((item) => !item.synced);
     if (pendingItems.length === 0) return;
     const ts = nowIst();
@@ -777,15 +861,30 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             (typeof item.tagId === "string" && item.tagId.trim()) ||
             (typeof parsed.tagId === "string" && parsed.tagId.trim()) ||
             "";
-          if (!itemTagId || !nextCases.some((c) => c.tagId === itemTagId)) {
+          const targetCase = itemTagId ? nextCases.find((c) => c.tagId === itemTagId) : undefined;
+          if (!itemTagId || !targetCase) {
             skippedCount += 1;
             continue;
           }
 
           if (item.kind === "pre_alert" && typeof parsed.targetId === "string") {
             const targetId = parsed.targetId;
+            // Never overwrite ACCEPTED, RE_ACKNOWLEDGED, or ARRIVED_QR_VERIFIED on outbox replay.
+            if (
+              targetCase.status === "ACCEPTED" ||
+              targetCase.status === "RE_ACKNOWLEDGED" ||
+              targetCase.status === "ARRIVED_QR_VERIFIED"
+            ) {
+              skippedCount += 1;
+              continue;
+            }
+            const targetHosp = nextHospitals.find((h) => h.id === targetId);
+            if (!targetHosp) {
+              skippedCount += 1;
+              continue;
+            }
             nextHospitals = nextHospitals.map((h) =>
-              h.id === targetId ? { ...h, status: "PENDING" } : h
+              h.id === targetId && h.status !== "ACCEPTED" ? { ...h, status: "PENDING" } : h
             );
             nextCases = nextCases.map((c) =>
               c.tagId === itemTagId
@@ -798,7 +897,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                       {
                         id: uid("tr"),
                         stepType: "ALERT_V1",
-                        summary: `Replayed queued alert for ${itemTagId} to ${nextHospitals.find((h) => h.id === targetId)?.shortName ?? targetId}`,
+                        summary: `Replayed queued alert for ${itemTagId} to ${targetHosp.shortName}`,
                         evidenceRef: `[Outbox Replay · ${ts}]`,
                         timestamp: ts,
                       },
@@ -810,18 +909,29 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             replayedCount += 1;
           } else if (item.kind === "observation" && parsed.label && parsed.bodyZone) {
             const obs = parsed as unknown as ClinicalObservation;
-            nextCases = nextCases.map((c) =>
-              c.tagId === itemTagId
+            nextCases = nextCases.map((c) => {
+              if (c.tagId !== itemTagId) return c;
+              const existingObs = c.clinicalObservations.find((o) => o.id === obs.id);
+              const mergedObs: ClinicalObservation = existingObs
                 ? {
-                    ...c,
-                    lastUpdatedAt: ts,
-                    clinicalObservations: [
-                      obs,
-                      ...c.clinicalObservations.filter((o) => o.id !== obs.id),
-                    ],
+                    ...existingObs,
+                    ...obs,
+                    // Never flip a verified finding back to false during replay.
+                    verified: Boolean(existingObs.verified || obs.verified),
+                    verifiedBy: existingObs.verified
+                      ? existingObs.verifiedBy ?? obs.verifiedBy
+                      : obs.verifiedBy,
                   }
-                : c
-            );
+                : obs;
+              return {
+                ...c,
+                lastUpdatedAt: ts,
+                clinicalObservations: [
+                  mergedObs,
+                  ...c.clinicalObservations.filter((o) => o.id !== obs.id),
+                ],
+              };
+            });
             replayedCount += 1;
           } else {
             skippedCount += 1;
@@ -841,42 +951,59 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     });
     if (skippedCount > 0) {
       toast.warning(
-        `Replayed ${replayedCount} event(s); skipped ${skippedCount} item(s) missing a valid patient tag`
+        `Replayed ${replayedCount} event(s); skipped ${skippedCount} item(s) missing a valid tag or protected by newer status`
       );
     } else {
       toast.success(`Replayed ${replayedCount} queued event(s)`);
     }
-  }, []);
+  }, [browserOnline]);
 
   const updateLocation = useCallback(
-    (loc: Partial<LocationState>) => {
+    (loc: Partial<LocationState>, targetTagId?: string) => {
       const ts = nowIst();
-      setState((prev) => ({
-        ...prev,
-        cases: updateActiveCase(
-          (c) => {
-            const nextLoc = { ...c.location, ...loc, updatedAt: ts };
-            return {
-              ...c,
-              location: nextLoc,
-              lastUpdatedAt: ts,
-              traces: [
-                {
-                  id: uid("tr"),
-                  stepType: "GPS_LOCK",
-                  summary: `Location updated: ${nextLoc.lat.toFixed(4)}, ${nextLoc.lng.toFixed(4)}`,
-                  evidenceRef: `[${nextLoc.source === "AUTO_GPS" ? "Live GPS" : "Manual pin"} · ±${Math.round(nextLoc.accuracyM)}m]`,
-                  timestamp: ts,
-                },
-                ...c.traces,
-              ],
-            };
-          },
-          prev
-        ),
-      }));
+      setState((prev) => {
+        const resolvedTagId = targetTagId ?? prev.activeTagId;
+        if (!prev.cases.some((c) => c.tagId === resolvedTagId)) return prev;
+        return {
+          ...prev,
+          cases: updateCaseById(
+            resolvedTagId,
+            (c) => {
+              const nextLoc = { ...c.location, ...loc, updatedAt: ts };
+              const sourceLabel =
+                nextLoc.source === "AUTO_GPS"
+                  ? "Live GPS"
+                  : nextLoc.source === "DEMO_LOCATION"
+                  ? "Demo coordinates"
+                  : nextLoc.source === "VOICE_LANDMARK"
+                  ? "Voice landmark"
+                  : "Manual pin";
+              const accSuffix =
+                nextLoc.source === "DEMO_LOCATION" && nextLoc.accuracyM <= 0
+                  ? ""
+                  : ` · ±${Math.round(nextLoc.accuracyM)}m`;
+              return {
+                ...c,
+                location: nextLoc,
+                lastUpdatedAt: ts,
+                traces: [
+                  {
+                    id: uid("tr"),
+                    stepType: "GPS_LOCK",
+                    summary: `Location updated: ${nextLoc.lat.toFixed(4)}, ${nextLoc.lng.toFixed(4)}`,
+                    evidenceRef: `[${sourceLabel}${accSuffix}]`,
+                    timestamp: ts,
+                  },
+                  ...c.traces,
+                ],
+              };
+            },
+            prev
+          ),
+        };
+      });
     },
-    [updateActiveCase]
+    [updateCaseById]
   );
 
   const setTriage = useCallback(
@@ -998,10 +1125,15 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addObservation = useCallback(
-    (obs: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion">) => {
+    (
+      obs: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion">,
+      targetTagId?: string
+    ) => {
       const ts = nowIst();
       setState((prev) => {
-        const current = prev.cases.find((c) => c.tagId === prev.activeTagId) ?? prev.cases[0];
+        const resolvedTagId = targetTagId ?? prev.activeTagId;
+        const current = prev.cases.find((c) => c.tagId === resolvedTagId);
+        if (!current) return prev;
         const entry: ClinicalObservation = {
           ...obs,
           id: uid("obs"),
@@ -1027,7 +1159,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         return {
           ...prev,
           offlineQueue: queueItem,
-          cases: updateActiveCase(
+          cases: updateCaseById(
+            resolvedTagId,
             (c) => ({
               ...c,
               lastUpdatedAt: ts,
@@ -1048,7 +1181,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         };
       });
     },
-    [updateActiveCase]
+    [updateCaseById]
   );
 
   const addIdTrait = useCallback(
@@ -1080,20 +1213,27 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   );
 
   const applyVisionCapture = useCallback(
-    (payload: {
-      personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
-      suggestedTriage: Exclude<TriageLevel, null> | null;
-      triageReason?: string | null;
-      photoThumb?: string | null;
-      observations: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion" | "source" | "verified">[];
-      idTraits: Omit<IdTrait, "id" | "timestamp" | "source" | "verified">[];
-      sourceLabel: string;
-    }) => {
+    (
+      payload: {
+        personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
+        suggestedTriage: Exclude<TriageLevel, null> | null;
+        triageReason?: string | null;
+        photoThumb?: string | null;
+        observations: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion" | "source" | "verified">[];
+        idTraits: Omit<IdTrait, "id" | "timestamp" | "source" | "verified">[];
+        sourceLabel: string;
+      },
+      targetTagId?: string
+    ) => {
       const ts = nowIst();
-      setState((prev) => ({
-        ...prev,
-        cases: updateActiveCase(
-          (c) => {
+      setState((prev) => {
+        const resolvedTagId = targetTagId ?? prev.activeTagId;
+        if (!prev.cases.some((c) => c.tagId === resolvedTagId)) return prev;
+        return {
+          ...prev,
+          cases: updateCaseById(
+            resolvedTagId,
+            (c) => {
             // Preserve all medic-verified observations and non-AI entries; only replace unverified AI_VISION drafts.
             const keptObs = c.clinicalObservations.filter(
               (o) => o.source !== "AI_VISION" || o.verified === true
@@ -1181,9 +1321,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           },
           prev
         ),
-      }));
+        };
+      });
     },
-    [updateActiveCase]
+    [updateCaseById]
   );
 
   const logIdVaultAccess = useCallback(
@@ -1217,15 +1358,41 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         );
         return;
       }
+      if (curCase.status === "ARRIVED_QR_VERIFIED") {
+        toast.warning(
+          `ALREADY ARRIVED: ${curCase.tagId} is QR-verified. Pre-alert cannot regress a completed arrival.`
+        );
+        return;
+      }
 
       const ts = nowIst();
       const targetId =
         hospitalId ||
         curCase.recommendedHospitalId ||
         pickBestHospital(current.hospitals, current.cases)?.id ||
-        "hosp-city";
+        "";
       const hosp = current.hospitals.find((h) => h.id === targetId);
-      const eta = hosp ? effectiveEta(hosp) : 8;
+      if (
+        !targetId ||
+        !hosp ||
+        hosp.status === "DECLINED" ||
+        hosp.icuFull ||
+        hosp.traumaBeds <= 0 ||
+        hosp.trafficStatus === "BLOCKED"
+      ) {
+        const reason = !hosp
+          ? "no eligible open hospital found"
+          : hosp.status === "DECLINED"
+          ? `${hosp.shortName} declined intake`
+          : hosp.trafficStatus === "BLOCKED"
+          ? `${hosp.shortName} access corridor is blocked`
+          : hosp.icuFull
+          ? `${hosp.shortName} ICU is full`
+          : `${hosp.shortName} has 0 trauma beds available`;
+        toast.warning(`Cannot send pre-alert — ${reason}.`);
+        return;
+      }
+      const eta = effectiveEta(hosp);
 
       const isOffline =
         current.simulateOffline || (typeof navigator !== "undefined" && !navigator.onLine);
@@ -1237,7 +1404,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               id: uid("q"),
               tagId: curCase.tagId,
               kind: "pre_alert",
-              label: `[${curCase.tagId}] Alert v${curCase.alertVersion} -> ${hosp?.shortName ?? targetId}`,
+              label: `[${curCase.tagId}] Alert v${curCase.alertVersion} -> ${hosp.shortName}`,
               createdAt: ts,
               payload: JSON.stringify({ targetId, tagId: curCase.tagId }),
               synced: false,
@@ -1255,28 +1422,31 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           h.id === targetId ? { ...h, status: "PENDING" } : h
         ),
         cases: updateActiveCase(
-          (c) => ({
-            ...c,
-            status: "ALERT_SENT",
-            assignedHospitalId: targetId,
-            lastUpdatedAt: ts,
-            traces: [
-              {
-                id: uid("tr"),
-                stepType: "ALERT_V1",
-                summary: `Sent Pre-Alert v${c.alertVersion} to ${hosp?.name ?? targetId}`,
-                evidenceRef: `[ETA ${eta}m · ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
-                reasoning:
-                  "Escalated for emergency medic review. Vision/voice inputs remain drafts until clinician confirmation.",
-                timestamp: ts,
-              },
-              ...c.traces,
-            ],
-          }),
+          (c) =>
+            c.status === "ARRIVED_QR_VERIFIED"
+              ? c
+              : {
+                  ...c,
+                  status: "ALERT_SENT",
+                  assignedHospitalId: targetId,
+                  lastUpdatedAt: ts,
+                  traces: [
+                    {
+                      id: uid("tr"),
+                      stepType: "ALERT_V1",
+                      summary: `Sent Pre-Alert v${c.alertVersion} to ${hosp.name}`,
+                      evidenceRef: `[ETA ${eta}m · ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
+                      reasoning:
+                        "Escalated for emergency medic review. Vision/voice inputs remain drafts until clinician confirmation.",
+                      timestamp: ts,
+                    },
+                    ...c.traces,
+                  ],
+                },
           prev
         ),
       }));
-      toast.info(`Alert v${curCase.alertVersion} sent to ${hosp?.shortName ?? targetId} (${eta}m)`);
+      toast.info(`Alert v${curCase.alertVersion} sent to ${hosp.shortName} (${eta}m)`);
     },
     [updateActiveCase]
   );
@@ -1377,6 +1547,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       const prevSnap = stateRef.current;
       const curCase =
         prevSnap.cases.find((c) => c.tagId === prevSnap.activeTagId) ?? prevSnap.cases[0];
+      const affectsActiveCase =
+        curCase.status !== "ARRIVED_QR_VERIFIED" &&
+        (curCase.assignedHospitalId === hospitalId ||
+          curCase.recommendedHospitalId === hospitalId);
       const updatedHospitals = prevSnap.hospitals.map((h) =>
         h.id === hospitalId ? { ...h, status: "DECLINED" as const, declineReason: reason } : h
       );
@@ -1388,49 +1562,61 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           hospitals: prev.hospitals.map((h) => {
             if (h.id === hospitalId) return { ...h, status: "DECLINED", declineReason: reason };
-            if (nextBest && h.id === nextBest.id) return { ...h, status: "REROUTED" };
+            if (affectsActiveCase && nextBest && h.id === nextBest.id)
+              return { ...h, status: "REROUTED" };
             return h;
           }),
-          cases: updateActiveCase(
-            (c) => ({
-              ...c,
-              status: "HOSPITAL_DECLINED",
-              assignedHospitalId: null,
-              recommendedHospitalId: nextBest?.id ?? null,
-              lastUpdatedAt: ts,
-              traces: [
-                {
-                  id: uid("tr"),
-                  stepType: "REROUTE",
-                  summary: `${declinedHosp?.name ?? hospitalId} declined (${reason}). Recommending ${
-                    nextBest?.name ?? "District Control manual dispatch"
-                  }`,
-                  evidenceRef: `[Hospital Status · ${ts}]`,
-                  reasoning: nextBest
-                    ? `Selected ${nextBest.name}: ${nextBest.traumaBeds} beds, ICU OPEN, ${effectiveEta(nextBest)}m ETA. Awaiting responder approval.`
-                    : "No automated trauma capacity with open ICU remaining — escalate to District Control.",
-                  requiresApproval: Boolean(nextBest),
-                  approved: false,
-                  timestamp: ts,
-                },
-                ...c.traces,
-              ],
-            }),
-            prev
-          ),
+          cases: affectsActiveCase
+            ? updateActiveCase(
+                (c) =>
+                  c.status === "ARRIVED_QR_VERIFIED"
+                    ? c
+                    : {
+                        ...c,
+                        status: "HOSPITAL_DECLINED",
+                        assignedHospitalId: null,
+                        recommendedHospitalId: nextBest?.id ?? null,
+                        lastUpdatedAt: ts,
+                        traces: [
+                          {
+                            id: uid("tr"),
+                            stepType: "REROUTE",
+                            summary: `${declinedHosp?.name ?? hospitalId} declined (${reason}). Recommending ${
+                              nextBest?.name ?? "District Control manual dispatch"
+                            }`,
+                            evidenceRef: `[Hospital Status · ${ts}]`,
+                            reasoning: nextBest
+                              ? `Selected ${nextBest.name}: ${nextBest.traumaBeds} beds, ICU OPEN, ${effectiveEta(nextBest)}m ETA. Awaiting responder approval.`
+                              : "No automated trauma capacity with open ICU remaining — escalate to District Control.",
+                            requiresApproval: Boolean(nextBest),
+                            approved: false,
+                            timestamp: ts,
+                          },
+                          ...c.traces,
+                        ],
+                      },
+                prev
+              )
+            : prev.cases,
         };
       });
 
-      void runAgentBackend("reroute_after_decline", updatedHospitals, {
-        ...curCase,
-        status: "HOSPITAL_DECLINED",
-        assignedHospitalId: null,
-      });
-      toast.error(
-        nextBest
-          ? `Hospital declined — approve reroute to ${nextBest.shortName}`
-          : "All hospitals full/declined — escalate to District Control"
-      );
+      if (affectsActiveCase) {
+        void runAgentBackend("reroute_after_decline", updatedHospitals, {
+          ...curCase,
+          status: "HOSPITAL_DECLINED",
+          assignedHospitalId: null,
+        });
+        toast.error(
+          nextBest
+            ? `Hospital declined — approve reroute to ${nextBest.shortName}`
+            : "All hospitals full/declined — escalate to District Control"
+        );
+      } else {
+        const declinedName =
+          prevSnap.hospitals.find((h) => h.id === hospitalId)?.shortName ?? hospitalId;
+        toast.info(`${declinedName} marked declined (${reason}). Active case ${curCase.tagId} unaffected.`);
+      }
     },
     [runAgentBackend, updateActiveCase]
   );
@@ -1439,9 +1625,20 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     const current = stateRef.current;
     const curCase =
       current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+    if (curCase.status === "ARRIVED_QR_VERIFIED") {
+      toast.warning("ALREADY ARRIVED: Cannot reroute a QR-verified arrival.");
+      return;
+    }
     const targetId = curCase.recommendedHospitalId;
     const hosp = current.hospitals.find((h) => h.id === targetId);
-    if (!targetId || !hosp || hosp.status === "DECLINED" || hosp.icuFull || hosp.trafficStatus === "BLOCKED") {
+    if (
+      !targetId ||
+      !hosp ||
+      hosp.status === "DECLINED" ||
+      hosp.icuFull ||
+      hosp.traumaBeds <= 0 ||
+      hosp.trafficStatus === "BLOCKED"
+    ) {
       toast.warning("No eligible open hospital available — escalate to District Control.");
       return;
     }
@@ -1449,26 +1646,34 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => ({
       ...prev,
+      // Send a routing request (PENDING); do NOT invent hospital ACCEPTED or decrement traumaBeds yet!
       hospitals: prev.hospitals.map((h) =>
-        h.id === targetId
-          ? { ...h, status: "ACCEPTED", traumaBeds: Math.max(0, h.traumaBeds - 1) }
-          : h
+        h.id === targetId ? { ...h, status: "PENDING" } : h
       ),
       cases: updateActiveCase(
         (c) => ({
           ...c,
-          status: "ACCEPTED",
+          status: "ALERT_SENT",
           assignedHospitalId: targetId,
           lastUpdatedAt: ts,
           // Mark ALL pending reroute traces approved so banner never gets stuck
-          traces: c.traces.map((t) =>
-            t.requiresApproval && !t.approved ? { ...t, approved: true } : t
-          ),
+          traces: [
+            {
+              id: uid("tr"),
+              stepType: "REROUTE",
+              summary: `Reroute request sent to ${hosp.name} — awaiting explicit hospital acceptance`,
+              evidenceRef: `[ALERT_SENT · ${ts}]`,
+              timestamp: ts,
+            },
+            ...c.traces.map((t) =>
+              t.requiresApproval && !t.approved ? { ...t, approved: true } : t
+            ),
+          ],
         }),
         prev
       ),
     }));
-    toast.success(`Reroute approved — ${hosp.shortName} notified`);
+    toast.info(`Reroute request sent to ${hosp.shortName} — awaiting hospital acceptance`);
   }, [updateActiveCase]);
 
   const cycleHospitalTraffic = useCallback(
@@ -1530,48 +1735,109 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     [runAgentBackend, updateActiveCase]
   );
 
-  const hospitalAccept = useCallback(
-    (hospitalId: string) => {
-      const current = stateRef.current;
-      const curCase =
-        current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
-      if (!curCase.triage) {
-        toast.warning("Set triage priority on Capture before accepting incoming trauma.");
-        return;
+  const hospitalAccept = useCallback((hospitalId: string) => {
+    const current = stateRef.current;
+    const curCase =
+      current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+    if (!curCase.triage) {
+      toast.warning("Set triage priority on Capture before accepting incoming trauma.");
+      return;
+    }
+    if (curCase.status === "ARRIVED_QR_VERIFIED") {
+      toast.warning(`ALREADY ARRIVED: ${curCase.tagId} is already QR-verified.`);
+      return;
+    }
+    const hosp = current.hospitals.find((h) => h.id === hospitalId);
+    if (!hosp) {
+      toast.warning("Hospital not found.");
+      return;
+    }
+    const alreadyReserved = (curCase.reservedHospitalIds ?? []).includes(hospitalId);
+    if (
+      !alreadyReserved &&
+      (hosp.status === "DECLINED" ||
+        hosp.icuFull ||
+        hosp.traumaBeds <= 0 ||
+        hosp.trafficStatus === "BLOCKED")
+    ) {
+      const reason =
+        hosp.status === "DECLINED"
+          ? "declined"
+          : hosp.trafficStatus === "BLOCKED"
+          ? "blocked corridor"
+          : hosp.icuFull
+          ? "ICU full"
+          : "0 trauma beds remaining";
+      toast.warning(`Cannot accept at ${hosp.shortName} (${reason}).`);
+      return;
+    }
+    if (
+      alreadyReserved &&
+      curCase.status === "ACCEPTED" &&
+      curCase.assignedHospitalId === hospitalId
+    ) {
+      toast.info(`${hosp.shortName} already accepted ${curCase.tagId} — bed reservation unchanged`);
+      return;
+    }
+
+    const ts = nowIst();
+    setState((prev) => {
+      const c = prev.cases.find((x) => x.tagId === prev.activeTagId);
+      const h = prev.hospitals.find((x) => x.id === hospitalId);
+      if (!c || !h || !c.triage || c.status === "ARRIVED_QR_VERIFIED") return prev;
+      const isAlreadyReserved = (c.reservedHospitalIds ?? []).includes(hospitalId);
+      if (
+        !isAlreadyReserved &&
+        (h.status === "DECLINED" ||
+          h.icuFull ||
+          h.traumaBeds <= 0 ||
+          h.trafficStatus === "BLOCKED")
+      ) {
+        return prev;
       }
-      const ts = nowIst();
-      const hosp = current.hospitals.find((h) => h.id === hospitalId);
-      setState((prev) => ({
+      const shouldDecrement = !isAlreadyReserved;
+      return {
         ...prev,
-        hospitals: prev.hospitals.map((h) =>
-          h.id === hospitalId
-            ? { ...h, status: "ACCEPTED", traumaBeds: Math.max(0, h.traumaBeds - 1) }
-            : h
+        hospitals: prev.hospitals.map((hospItem) =>
+          hospItem.id === hospitalId
+            ? {
+                ...hospItem,
+                status: "ACCEPTED",
+                traumaBeds: shouldDecrement
+                  ? Math.max(0, hospItem.traumaBeds - 1)
+                  : hospItem.traumaBeds,
+              }
+            : hospItem
         ),
-        cases: updateActiveCase(
-          (c) => ({
-            ...c,
-            status: "ACCEPTED",
-            assignedHospitalId: hospitalId,
-            lastUpdatedAt: ts,
-            traces: [
-              {
-                id: uid("tr"),
-                stepType: "HOSPITAL_SCORE",
-                summary: `${hosp?.name ?? hospitalId} accepted incoming request for ${c.tagId}`,
-                evidenceRef: `[ER Desk · ${ts}]`,
-                timestamp: ts,
-              },
-              ...c.traces,
-            ],
-          }),
-          prev
+        cases: prev.cases.map((caseItem) =>
+          caseItem.tagId === c.tagId
+            ? {
+                ...caseItem,
+                status: "ACCEPTED",
+                assignedHospitalId: hospitalId,
+                reservedHospitalIds: shouldDecrement
+                  ? [...(caseItem.reservedHospitalIds ?? []), hospitalId]
+                  : caseItem.reservedHospitalIds ?? [],
+                lastUpdatedAt: ts,
+                traces: [
+                  {
+                    id: uid("tr"),
+                    stepType: "HOSPITAL_SCORE",
+                    summary: shouldDecrement
+                      ? `${h.name} accepted incoming request for ${caseItem.tagId} (1 trauma bed reserved)`
+                      : `${h.name} acceptance re-confirmed for ${caseItem.tagId} (bed already reserved)`,
+                    evidenceRef: `[ER Desk · ${ts}]`,
+                    timestamp: ts,
+                  },
+                  ...caseItem.traces,
+                ],
+              }
+            : caseItem
         ),
-      }));
-      toast.success("Hospital accepted incoming patient");
-    },
-    [updateActiveCase]
-  );
+      };
+    });
+    toast.success("Hospital accepted incoming patient");
+  }, []);
 
   const triggerDeterioration = useCallback(
     (
@@ -1605,6 +1871,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             return {
               ...c,
               triage: "RED",
+              priorStatus:
+                c.status !== "DETERIORATION_UPDATE" ? c.status : c.priorStatus ?? null,
               status: "DETERIORATION_UPDATE",
               alertVersion: nextVersion,
               requiresFreshAck: true,
@@ -1662,14 +1930,13 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               : c.clinicalObservations;
           const nextStatus =
             c.status === "DETERIORATION_UPDATE"
-              ? c.assignedHospitalId
-                ? "ACCEPTED"
-                : "CAPTURED"
+              ? c.priorStatus ?? (c.assignedHospitalId ? "ALERT_SENT" : "CAPTURED")
               : c.status;
 
           return {
             ...c,
             status: nextStatus,
+            priorStatus: null,
             alertVersion: nextVersion,
             requiresFreshAck: false,
             lastUpdatedAt: ts,
@@ -1760,6 +2027,22 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: msg };
       }
 
+      if (curCase.status === "ARRIVED_QR_VERIFIED") {
+        const msg = `ALREADY ARRIVED: ${expected} was already verified at ${curCase.arrivedHospital ?? "hospital"}${curCase.arrivedAt ? ` (${curCase.arrivedAt})` : ""}.`;
+        toast.warning(msg);
+        return { ok: false, message: msg };
+      }
+
+      const currentlyOnline =
+        browserOnline &&
+        !current.simulateOffline &&
+        (typeof navigator === "undefined" || navigator.onLine);
+      if (!currentlyOnline) {
+        const msg = `OFFLINE: Cannot verify QR arrival for ${expected} while offline. Reconnect before confirming arrival.`;
+        toast.warning(msg);
+        return { ok: false, message: msg };
+      }
+
       if (!curCase.assignedHospitalId) {
         const msg = "NO ASSIGNED HOSPITAL: Accept or approve reroute before recording arrival.";
         toast.warning(msg);
@@ -1768,6 +2051,13 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
       if (curCase.requiresFreshAck) {
         const msg = `ACK PENDING: Acknowledge Alert v${curCase.alertVersion} update before finalizing arrival.`;
+        toast.warning(msg);
+        return { ok: false, message: msg };
+      }
+
+      if (curCase.status !== "ACCEPTED" && curCase.status !== "RE_ACKNOWLEDGED") {
+        const msg =
+          "ACCEPTANCE REQUIRED: Assigned hospital must accept the request before confirming QR arrival.";
         toast.warning(msg);
         return { ok: false, message: msg };
       }
@@ -1817,7 +2107,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       toast.success(msg);
       return { ok: true, message: msg };
     },
-    [updateActiveCase]
+    [browserOnline, updateActiveCase]
   );
 
   const addTrace = useCallback(

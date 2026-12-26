@@ -29,6 +29,7 @@ interface VoiceReply {
   evidence: string;
   engine: string;
   isAlert?: boolean;
+  statusLabel?: "Proposed action" | "Logged locally" | "Confirmed";
 }
 
 interface VoiceTurn {
@@ -312,7 +313,13 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       langRef.current === "hi-IN"
         ? "अलर्ट वापस लिया गया — गलत आवाज़ पहचान रद्द।"
         : "Escalation reverted — misheard voice alert cleared.";
-    setLastReply({ text: msg, evidence: "VOICE · UNDONE", engine: "Safety Guard", isAlert: false });
+    setLastReply({
+      text: msg,
+      evidence: "VOICE · UNDONE",
+      engine: "Safety Guard",
+      isAlert: false,
+      statusLabel: "Confirmed",
+    });
     toast.success("Voice escalation reverted.");
   }, [stopSpeaking, undoLastDeterioration]);
 
@@ -320,6 +327,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     async (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || busyRef.current) return;
+      const capturedTagId = activeCase.tagId;
       const activeLang = langRef.current;
       setPhase("checking");
       setTranscript(trimmed);
@@ -333,20 +341,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       if (redCheck.requiresFreshErAck) {
         const nextV = activeCase.alertVersion + 1;
         const zone = detectDeteriorationBodyZone(lower, redCheck.flags);
-        const label =
-          lower.includes("उल्टी") || lower.includes("vomit")
-            ? "Repeated vomiting reported in transit"
-            : lower.includes("breathing") ||
-              lower.includes("सांस") ||
-              lower.includes("साँस") ||
-              lower.includes("airway") ||
-              lower.includes("chok") ||
-              lower.includes("pulse") ||
-              lower.includes("नब्ज")
-            ? "Airway / breathing distress reported"
-            : lower.includes("seizure") || lower.includes("दौरा")
-            ? "Seizure activity reported in transit"
-            : "Loss of consciousness reported";
+        const label = redCheck.flags[0] || "Critical danger sign reported";
 
         // Pass detected bodyZone as optional 4th argument to triggerDeterioration
         (
@@ -358,7 +353,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           ) => void
         )(
           label,
-          `Voice report: "${trimmed}". Fresh ER acknowledgement required.`,
+          `Voice report for ${capturedTagId}: "${trimmed}". Proposed action: fresh ER acknowledgement required.`,
           "VOICE_RESPONDER",
           zone
         );
@@ -368,13 +363,25 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
 
         const replyText =
           activeLang === "hi-IN"
-            ? `गंभीर अपडेट v${nextV} भेजा गया। अस्पताल से नई पुष्टि माँगी गई है।`
-            : `Alert escalated to v${nextV}. Fresh ER acknowledgement requested.`;
+            ? `स्थानीय रूप से दर्ज (${capturedTagId}): ${label}। प्रस्तावित कार्रवाई — अलर्ट v${nextV} के लिए ER पुष्टि जरूरी।`
+            : `Logged locally (${capturedTagId}): ${label}. Proposed action — Alert v${nextV} requires fresh ER confirmation.`;
         const ev = `ALERT_V${nextV}`;
-        setLastReply({ text: replyText, evidence: ev, engine: "Safety Guard", isAlert: true });
+        setLastReply({
+          text: replyText,
+          evidence: ev,
+          engine: "Safety Guard",
+          isAlert: true,
+          statusLabel: "Logged locally",
+        });
         pushHistory(trimmed, replyText, ev, "Safety Guard");
         const engine = await speakWithSarvam(replyText, activeLang);
-        setLastReply({ text: replyText, evidence: ev, engine, isAlert: true });
+        setLastReply({
+          text: replyText,
+          evidence: ev,
+          engine,
+          isAlert: true,
+          statusLabel: "Logged locally",
+        });
         return;
       }
 
@@ -440,17 +447,32 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             } | null;
           };
 
+          let statusLabel: VoiceReply["statusLabel"] | undefined;
           if (data.intent === "new_person" || data.action?.type === "new_person") {
             createNewCase();
+            statusLabel = "Logged locally";
           } else if (data.intent === "log_observation" && data.observation?.label) {
-            addObservation({
-              bodyZone: data.observation.bodyZone || detectBodyZone(lower),
-              label: data.observation.label.slice(0, 80),
-              severityFlag: data.observation.severityFlag || "CAUTION",
-              notes: `Voice report: "${trimmed.slice(0, 120)}"`,
-              source: "VOICE_RESPONDER",
-              verified: false,
-            });
+            (
+              addObservation as (
+                obs: Parameters<typeof addObservation>[0],
+                targetTagId?: string
+              ) => void
+            )(
+              {
+                bodyZone: data.observation.bodyZone || detectBodyZone(lower),
+                label: data.observation.label.slice(0, 80),
+                severityFlag: data.observation.severityFlag || "CAUTION",
+                notes: `Voice report: "${trimmed.slice(0, 120)}"`,
+                source: "VOICE_RESPONDER",
+                verified: false,
+              },
+              capturedTagId
+            );
+            statusLabel = "Logged locally";
+          } else if (data.evidence.toUpperCase().includes("QR_VERIFIED")) {
+            statusLabel = "Confirmed";
+          } else if (data.intent === "deterioration" || data.action?.type === "focus_hospital") {
+            statusLabel = "Proposed action";
           }
 
           if (
@@ -466,7 +488,13 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             data.intent === "deterioration" ||
             data.evidence.toUpperCase().includes("ALERT_V") ||
             data.evidence.toUpperCase().includes("RED_FLAG");
-          setLastReply({ text: replyText, evidence: data.evidence, engine: data.engine, isAlert });
+          setLastReply({
+            text: replyText,
+            evidence: data.evidence,
+            engine: data.engine,
+            isAlert,
+            statusLabel,
+          });
           pushHistory(trimmed, replyText, data.evidence, data.engine);
           addTrace({
             stepType: "VOICE_PARSE",
@@ -474,7 +502,13 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             evidenceRef: `${data.evidence} · ${data.engine}`,
           });
           const engine = await speakWithSarvam(replyText, activeLang);
-          setLastReply({ text: replyText, evidence: data.evidence, engine, isAlert });
+          setLastReply({
+            text: replyText,
+            evidence: data.evidence,
+            engine,
+            isAlert,
+            statusLabel,
+          });
           return;
         }
       } catch {
@@ -761,6 +795,21 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
                   ) : (
                     <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
                       {lastReply.evidence}
+                    </span>
+                  )}
+
+                  {lastReply.statusLabel && (
+                    <span
+                      className={cn(
+                        "font-mono-nums text-[10px] inline-flex items-center rounded-md px-1.5 py-0.5 border",
+                        lastReply.statusLabel === "Confirmed"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          : lastReply.statusLabel === "Proposed action"
+                          ? "border-[var(--triage-amber)]/40 bg-[var(--triage-amber-soft)] text-[var(--triage-amber)]"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                      )}
+                    >
+                      {lastReply.statusLabel}
                     </span>
                   )}
 

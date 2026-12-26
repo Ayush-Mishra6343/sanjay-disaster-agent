@@ -132,10 +132,11 @@ function deterministicFallback(utterance: string, body: AskBody) {
 
   const redCheck = extractActiveRedFlags([utterance]);
   if (redCheck.requiresFreshErAck) {
+    const flagSummary = redCheck.flags[0] || "Critical danger sign";
     return {
       intent: "deterioration",
-      replyHi: `गंभीर बदलाव दर्ज। अलर्ट v${(c.alertVersion ?? 1) + 1} भेजा जा रहा है, अस्पताल से नई पुष्टि जरूरी है।`,
-      replyEn: `Critical change detected. Escalating to Alert v${(c.alertVersion ?? 1) + 1} — fresh ER acknowledgement required.`,
+      replyHi: `गंभीर बदलाव मिला: ${flagSummary}। प्रस्तावित कार्रवाई — अलर्ट v${(c.alertVersion ?? 1) + 1} के लिए नई ER पुष्टि जरूरी।`,
+      replyEn: `Critical finding: ${flagSummary}. Proposed action — escalate to Alert v${(c.alertVersion ?? 1) + 1} for fresh ER confirmation.`,
       evidence: `[SAFETY_GUARD · RED_FLAG]`,
       observation: null,
       action: null as VoiceAction,
@@ -158,6 +159,33 @@ function deterministicFallback(utterance: string, body: AskBody) {
       evidence: meta.ev,
       observation: null,
       action: navAction,
+    };
+  }
+
+  // Prioritize arrival/status checks even when "hospital" also appears (e.g. "Has patient arrived at hospital?")
+  if (
+    lower.includes("पहुँच") ||
+    /\barriv(?:e|ed|al)\b/.test(lower) ||
+    lower.includes("reached") ||
+    lower.includes("status")
+  ) {
+    if (c.status === "ARRIVED_QR_VERIFIED") {
+      return {
+        intent: "status_check",
+        replyHi: `Confirmed: ${c.arrivedHospital ?? "अस्पताल"} ने ${c.arrivedAt ?? "अभी"} बजे क्यूआर से पुष्टि की।`,
+        replyEn: `Confirmed: ${c.arrivedHospital ?? "Hospital"} verified arrival of ${c.tagId ?? "tag"} via QR at ${c.arrivedAt ?? "now"}.`,
+        evidence: `[QR_VERIFIED]`,
+        observation: null,
+        action: null as VoiceAction,
+      };
+    }
+    return {
+      intent: "status_check",
+      replyHi: `अभी नहीं। ${c.tagId ?? "केस"} अभी ${c.assignedHospital ? `${c.assignedHospital} की ओर है` : "घटनास्थल पर है"}। क्यूआर पुष्टि बाकी है।`,
+      replyEn: `Not yet. ${c.tagId ?? "Case"} is ${c.assignedHospital ? `assigned to ${c.assignedHospital}` : "at scene"}. QR confirmation is still pending.`,
+      evidence: `[STATUS · ${c.status ?? "CAPTURED"}]`,
+      observation: null,
+      action: null as VoiceAction,
     };
   }
 
@@ -193,27 +221,20 @@ function deterministicFallback(utterance: string, body: AskBody) {
   if (lower.includes("new person") || lower.includes("new tag") || lower.includes("नया केस") || lower.includes("नया व्यक्ति")) {
     return {
       intent: "new_person",
-      replyHi: "नया रेस्क्यू टैग बनाकर मैप पर जोड़ा गया।",
-      replyEn: "Created a new rescue tag and pinned it on the Kanpur map.",
-      evidence: `[NEW_TAG_CREATED]`,
+      replyHi: "Proposed action: नया रेस्क्यू टैग स्थानीय रूप से जोड़ने का अनुरोध।",
+      replyEn: "Proposed action: create a new rescue tag locally on the Kanpur map.",
+      evidence: `[NEW_TAG_PROPOSED]`,
       observation: null,
       action: { type: "new_person" } as VoiceAction,
     };
   }
 
-  if (
-    lower.includes("पहुँच") ||
-    lower.includes("arrived") ||
-    lower.includes("reached") ||
-    lower.includes("status") ||
-    lower.includes("कहाँ") ||
-    lower.includes("where")
-  ) {
+  if (lower.includes("कहाँ") || lower.includes("where")) {
     if (c.status === "ARRIVED_QR_VERIFIED") {
       return {
         intent: "status_check",
-        replyHi: `हाँ। ${c.arrivedHospital ?? "अस्पताल"} ने ${c.arrivedAt ?? "अभी"} बजे क्यूआर से पुष्टि की।`,
-        replyEn: `Yes. ${c.arrivedHospital ?? "Hospital"} confirmed arrival of ${c.tagId ?? "tag"} via QR at ${c.arrivedAt ?? "now"}.`,
+        replyHi: `Confirmed: ${c.arrivedHospital ?? "अस्पताल"} ने ${c.arrivedAt ?? "अभी"} बजे क्यूआर से पुष्टि की।`,
+        replyEn: `Confirmed: ${c.arrivedHospital ?? "Hospital"} verified arrival of ${c.tagId ?? "tag"} via QR at ${c.arrivedAt ?? "now"}.`,
         evidence: `[QR_VERIFIED]`,
         observation: null,
         action: null as VoiceAction,
@@ -257,12 +278,14 @@ export async function POST(req: NextRequest) {
   if (redCheck.requiresFreshErAck) {
     const c = body.activeCase ?? {};
     const nextV = (c.alertVersion ?? 1) + 1;
+    const flagSummary = redCheck.flags[0] || "Critical danger sign";
     return secureJson({
       engine: "safety_guard",
       intent: "deterioration",
-      replyHi: `गंभीर बदलाव दर्ज। अलर्ट v${nextV} भेजा गया, अस्पताल से नई पुष्टि माँगी गई है।`,
-      replyEn: `Critical danger sign logged. Escalated to Alert v${nextV} — fresh ER acknowledgement requested.`,
+      replyHi: `गंभीर बदलाव मिला: ${flagSummary}। प्रस्तावित कार्रवाई — अलर्ट v${nextV} के लिए नई ER पुष्टि जरूरी।`,
+      replyEn: `Critical finding: ${flagSummary}. Proposed action — escalate to Alert v${nextV} for fresh ER confirmation.`,
       evidence: `[ALERT_V${nextV} · SAFETY_GUARD]`,
+      flags: redCheck.flags,
       observation: null,
       action: null,
     });

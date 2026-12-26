@@ -1,8 +1,9 @@
 /**
  * Restricted ID Vault Authorization Guard.
- * - Production strict mode (SANJAY_ENFORCE_AUTH=true + Supabase keys set):
- *   verifies signed Supabase JWT Bearer token and checks app_metadata.role.
- * - Local demo mode (keys unset or SANJAY_ENFORCE_AUTH != "true"):
+ * - Production strict mode (SANJAY_ENFORCE_AUTH=true):
+ *   fails closed with 503 AUTH_UNAVAILABLE if Supabase verifier is unconfigured;
+ *   otherwise verifies signed Supabase JWT Bearer token and checks app_metadata.role.
+ * - Local demo mode (SANJAY_ENFORCE_AUTH != "true"):
  *   allows validated RBAC enum roles while explicitly disclosing `demo_rbac_unverified`.
  */
 
@@ -17,16 +18,30 @@ const ALLOWED_VAULT_ROLES = new Set([
 
 export type VaultAuthResult =
   | { ok: true; authMode: "supabase_jwt_verified" | "demo_rbac_unverified"; actorRole: string }
-  | { ok: false; status: 401 | 403; error: string; code: "UNAUTHORIZED" | "FORBIDDEN" };
+  | {
+      ok: false;
+      status: 401 | 403 | 503;
+      error: string;
+      code: "UNAUTHORIZED" | "FORBIDDEN" | "AUTH_UNAVAILABLE";
+    };
 
 export async function verifyVaultAccess(
   req: NextRequest,
   requestedRole: string
 ): Promise<VaultAuthResult> {
   const enforce = process.env.SANJAY_ENFORCE_AUTH === "true";
-  const sb = getServerSupabase();
 
-  if (enforce && sb) {
+  if (enforce) {
+    const sb = getServerSupabase();
+    if (!sb) {
+      return {
+        ok: false,
+        status: 503,
+        code: "AUTH_UNAVAILABLE",
+        error: "Strict auth enabled but Supabase JWT verifier is not configured.",
+      };
+    }
+
     const header = req.headers.get("authorization") || "";
     const match = header.match(/^Bearer\s+(\S+)$/i);
     if (!match) {

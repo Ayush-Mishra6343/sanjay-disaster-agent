@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   CheckCircle2,
@@ -60,6 +60,21 @@ export default function SpatialHospitalErPage() {
   const [qrInput, setQrInput] = useState("");
   const [scanResult, setScanResult] = useState<{ ok: boolean; message: string } | null>(null);
 
+  useEffect(() => {
+    setVaultUnlocked(false);
+    setScanResult(null);
+  }, [activeCase.tagId]);
+
+  const qrBlockedReason =
+    activeCase.status === "ARRIVED_QR_VERIFIED"
+      ? "Arrival is already QR-verified for this tag."
+      : activeCase.requiresFreshAck
+      ? `Acknowledge Alert v${activeCase.alertVersion} before QR arrival verification.`
+      : activeCase.status !== "ACCEPTED" && activeCase.status !== "RE_ACKNOWLEDGED"
+      ? "Hospital must accept this request before QR arrival verification."
+      : null;
+  const qrDisabled = qrBlockedReason !== null;
+
   const assignedHosp = hospitals.find((h) => h.id === activeCase.assignedHospitalId);
   const recommendedHosp = hospitals.find((h) => h.id === activeCase.recommendedHospitalId);
   const metroHosp = hospitals.find((h) => h.id === "hosp-metro");
@@ -84,6 +99,10 @@ export default function SpatialHospitalErPage() {
   };
 
   const handleScan = (value: string) => {
+    if (qrDisabled) {
+      setScanResult({ ok: false, message: qrBlockedReason });
+      return;
+    }
     const res = scanQrArrival(value, "ER Desk — Nurse Priya");
     setScanResult(res);
     if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
@@ -438,18 +457,44 @@ export default function SpatialHospitalErPage() {
               >
                 {tab === "qr" && (
                   <div className="p-5 space-y-4">
+                    {qrBlockedReason && (
+                      <div
+                        role="status"
+                        className={cn(
+                          "rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 border",
+                          activeCase.status === "ARRIVED_QR_VERIFIED"
+                            ? "bg-[var(--triage-green-soft)] border-[var(--triage-green-border)] text-[var(--triage-green)]"
+                            : "bg-[var(--triage-amber-soft)] border-[var(--triage-amber-border)] text-[var(--triage-amber)]"
+                        )}
+                      >
+                        {activeCase.status === "ARRIVED_QR_VERIFIED" ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                        ) : (
+                          <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                        )}
+                        <span>{qrBlockedReason}</span>
+                      </div>
+                    )}
+
                     <QrScanner onScan={handleScan} />
 
                     <div className="flex flex-wrap gap-2 pt-3 border-t border-[var(--border-hairline)]">
                       <input
                         value={qrInput}
+                        disabled={qrDisabled}
                         aria-label="Scanned QR tag value"
                         onChange={(e) => setQrInput(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && handleScan(qrInput)}
-                        placeholder="Paste QR payload (e.g. SJ-042)"
-                        className="flex-1 min-w-[200px] h-9 rounded-lg bg-transparent border border-[var(--border-hairline)] px-3 font-mono-nums text-xs uppercase focus:outline-none focus:ring-2 focus:ring-[var(--accent-ops-fill)]"
+                        onKeyDown={(e) => e.key === "Enter" && !qrDisabled && handleScan(qrInput)}
+                        placeholder={`Paste QR payload (e.g. ${activeCase.tagId})`}
+                        className="flex-1 min-w-[200px] h-9 rounded-lg bg-transparent border border-[var(--border-hairline)] px-3 font-mono-nums text-xs uppercase focus:outline-none focus:ring-2 focus:ring-[var(--accent-ops-fill)] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
-                      <Button variant="confirm" size="sm" className="h-9 rounded-lg px-4" onClick={() => handleScan(qrInput)}>
+                      <Button
+                        variant="confirm"
+                        size="sm"
+                        disabled={qrDisabled}
+                        className="h-9 rounded-lg px-4"
+                        onClick={() => handleScan(qrInput)}
+                      >
                         Verify
                       </Button>
                     </div>
@@ -458,20 +503,22 @@ export default function SpatialHospitalErPage() {
                       <span className="font-medium">Demo checks:</span>
                       <button
                         type="button"
-                        onClick={() => handleScan("SJ-019|AMBER|OTHER")}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-red)] hover:border-[var(--triage-red-border)] transition-colors cursor-pointer"
+                        disabled={qrDisabled}
+                        onClick={() => handleScan("SJ-999|YELLOW")}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-red)] hover:border-[var(--triage-red-border)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <XCircle className="h-3 w-3" />
-                        Test wrong tag (SJ-019)
+                        Test wrong tag (SJ-999)
                       </button>
                       <button
                         type="button"
+                        disabled={qrDisabled}
                         onClick={() =>
                           handleScan(
-                            `${activeCase.tagId}|${activeCase.triage ?? "RED"}|HEAD-TRAUMA`
+                            `${activeCase.tagId}|${activeCase.triage ?? "UNASSIGNED"}`
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-green)] hover:border-[var(--triage-green-border)] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-green)] hover:border-[var(--triage-green-border)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <CheckCircle2 className="h-3 w-3" />
                         Test valid tag ({activeCase.tagId})

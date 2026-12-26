@@ -84,6 +84,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     activeCase,
     darkMode,
     setDarkMode,
+    isOnline = true,
     simulateOffline,
     setSimulateOffline,
     offlineQueue,
@@ -93,6 +94,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     createNewCase,
     resetDemo,
   } = useSanjay();
+  const isOffline = !isOnline || simulateOffline;
   const [cmdOpen, setCmdOpen] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
   const [demoStepIdx, setDemoStepIdx] = useState(0);
@@ -227,16 +229,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setSimulateOffline(!simulateOffline)}
-              aria-label="Toggle offline mode"
-              title="Toggle offline simulation"
+              aria-label={isOffline ? "Offline mode active" : "Demo Live mode active — toggle offline simulation"}
+              title={
+                !isOnline
+                  ? "No network connection detected — updates queue locally"
+                  : simulateOffline
+                  ? "Offline simulation active — click to resume Demo Live"
+                  : "Demo capacity & traffic simulated — click to simulate offline"
+              }
               className={cn(
                 "h-8 rounded-full px-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium transition-colors active:scale-[0.97] cursor-pointer",
-                simulateOffline
+                isOffline
                   ? "bg-[var(--triage-amber-soft)] text-[var(--triage-amber)]"
                   : "text-[var(--triage-green)] hover:bg-[var(--bg-subtle)]"
               )}
             >
-              {simulateOffline ? (
+              {isOffline ? (
                 <>
                   <WifiOff className="h-3.5 w-3.5" />
                   <span className="hidden md:inline">Offline</span>
@@ -244,7 +252,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : (
                 <>
                   <Radio className="h-3.5 w-3.5" />
-                  <span className="hidden md:inline">Live</span>
+                  <span className="hidden md:inline whitespace-nowrap">Demo Live</span>
                 </>
               )}
             </button>

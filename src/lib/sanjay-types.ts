@@ -17,7 +17,7 @@ export type CaseStatus =
   | "RE_ACKNOWLEDGED"
   | "ARRIVED_QR_VERIFIED";
 
-export type GpsSource = "AUTO_GPS" | "MANUAL_PIN" | "VOICE_LANDMARK";
+export type GpsSource = "AUTO_GPS" | "MANUAL_PIN" | "VOICE_LANDMARK" | "DEMO_LOCATION";
 
 export type BodyZoneId =
   | "head"
@@ -187,11 +187,13 @@ export interface RescueCase {
   respirations?: "Normal" | "Fast (>30)" | "Absent";
   perfusion?: "Strong" | "Weak / Delayed";
   status: CaseStatus;
+  priorStatus?: CaseStatus | null;
   alertVersion: number;
   requiresFreshAck: boolean;
   consciousness: "Alert" | "Verbal" | "Pain" | "Unresponsive" | "Brief LOC" | "Unknown";
   assignedHospitalId: string | null;
   recommendedHospitalId: string | null;
+  reservedHospitalIds?: string[];
   location: LocationState;
   personProfile?: PersonProfile | null;
   photoThumb?: string | null;

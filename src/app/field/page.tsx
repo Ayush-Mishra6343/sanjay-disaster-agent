@@ -96,7 +96,8 @@ export default function SpatialFieldStudio() {
 
   const ageGroup = activeCase.ageGroup ?? "adult";
   const suggested = activeCase.suggestedTriage ?? null;
-  const lowGps = activeCase.location.accuracyM > 50;
+  const isDemoLocation = activeCase.location.source === "DEMO_LOCATION";
+  const lowGps = !isDemoLocation && activeCase.location.accuracyM > 50;
   const hasRedFlags = activeCase.clinicalObservations.some(
     (o) => o.severityFlag === "RED_FLAG"
   );
@@ -123,15 +124,19 @@ export default function SpatialFieldStudio() {
       toast.warning("Geolocation unavailable — drop a manual pin");
       return;
     }
+    const capturedTag = activeCase.tagId;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        updateLocation({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracyM: pos.coords.accuracy || 10,
-          source: "AUTO_GPS",
-        });
-        toast.success(`GPS locked (±${Math.round(pos.coords.accuracy)}m)`);
+        updateLocation(
+          {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracyM: pos.coords.accuracy || 10,
+            source: "AUTO_GPS",
+          },
+          capturedTag
+        );
+        toast.success(`GPS locked for ${capturedTag} (±${Math.round(pos.coords.accuracy)}m)`);
       },
       () => {
         toast.warning("GPS denied — drop pin manually");
@@ -192,28 +197,32 @@ export default function SpatialFieldStudio() {
     toast.success(newPlane === "clinical" ? "Injury logged" : "ID clue saved");
   };
 
-  const handleVisionExtract = (payload: {
-    personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
-    suggestedTriage: Exclude<TriageLevel, null> | null;
-    triageReason?: string | null;
-    observations: {
-      bodyZone: BodyZoneId;
-      label: string;
-      severityFlag: "RED_FLAG" | "CAUTION" | "INFO";
-      notes: string;
-      box?: [number, number, number, number];
-    }[];
-    photoThumb?: string | null;
-    idTraits: {
-      category: IdTrait["category"];
-      bodyZone: BodyZoneId;
-      description: string;
-      color: string;
-      conditionNote?: string;
-    }[];
-    sourceLabel: string;
-  }) => {
-    applyVisionCapture(payload);
+  const handleVisionExtract = (
+    payload: {
+      personProfile: Omit<PersonProfile, "source" | "updatedAt"> | null;
+      suggestedTriage: Exclude<TriageLevel, null> | null;
+      triageReason?: string | null;
+      observations: {
+        bodyZone: BodyZoneId;
+        label: string;
+        severityFlag: "RED_FLAG" | "CAUTION" | "INFO";
+        notes: string;
+        box?: [number, number, number, number];
+      }[];
+      photoThumb?: string | null;
+      idTraits: {
+        category: IdTrait["category"];
+        bodyZone: BodyZoneId;
+        description: string;
+        color: string;
+        conditionNote?: string;
+      }[];
+      sourceLabel: string;
+    },
+    targetTagId?: string
+  ) => {
+    const capturedTag = targetTagId ?? activeCase.tagId;
+    applyVisionCapture(payload, capturedTag);
   };
 
   const suggestedLabel =
@@ -295,17 +304,23 @@ export default function SpatialFieldStudio() {
                   <span className="truncate max-w-[180px] sm:max-w-[240px]">
                     {activeCase.location.landmark}
                   </span>
-                  <span
-                    className={cn(
-                      "font-mono-nums text-[11px] shrink-0",
-                      lowGps
-                        ? "text-[var(--triage-amber)] font-semibold"
-                        : "text-[var(--text-muted)]"
-                    )}
-                  >
-                    ±{Math.round(activeCase.location.accuracyM)}m
-                    {lowGps ? " · Low GPS — tap to pin" : ""}
-                  </span>
+                  {isDemoLocation ? (
+                    <span className="rounded-full bg-[var(--triage-amber-soft)] border border-[var(--triage-amber-border)] px-2 py-0.5 text-[11px] font-medium text-[var(--triage-amber)] shrink-0">
+                      Demo coordinates
+                    </span>
+                  ) : (
+                    <span
+                      className={cn(
+                        "font-mono-nums text-[11px] shrink-0",
+                        lowGps
+                          ? "text-[var(--triage-amber)] font-semibold"
+                          : "text-[var(--text-muted)]"
+                      )}
+                    >
+                      ±{Math.round(activeCase.location.accuracyM)}m
+                      {lowGps ? " · Low GPS — tap to pin" : ""}
+                    </span>
+                  )}
                 </button>
               </DialogTrigger>
               <DialogContent className="max-w-2xl p-0 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] shadow-2xl">
@@ -397,6 +412,7 @@ export default function SpatialFieldStudio() {
           {/* Left Stage: Snap Photo / Camera / Video / Anatomical Body */}
           <section className="lg:col-span-5 surface-panel rounded-2xl overflow-hidden flex flex-col min-h-[480px]">
             <MediaWorkspace
+              activeTagId={activeCase.tagId}
               observations={activeCase.clinicalObservations}
               idTraits={activeCase.idTraits}
               showIdTraits={vaultOpen}

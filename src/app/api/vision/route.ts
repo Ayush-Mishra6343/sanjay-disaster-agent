@@ -122,36 +122,45 @@ export async function POST(req: NextRequest) {
     }
 
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
-    const parsedObj = safeParseJsonObject(rawText) ?? { observations: [], idTraits: [] };
-    const validated = VisionResponseSchema.safeParse(parsedObj);
+    const parsedObj = safeParseJsonObject(rawText);
+    const validated = parsedObj ? VisionResponseSchema.safeParse(parsedObj) : null;
+
+    if (!validated || !validated.success) {
+      return secureJson(
+        {
+          error: "Vision output failed schema validation",
+          code: "INVALID_VISION_SCHEMA",
+          configured: true,
+        },
+        { status: 502 }
+      );
+    }
 
     // Deduplicate any repeated labels on the same body zone
     const seenKeys = new Set<string>();
-    const safeObs = validated.success
-      ? validated.data.observations
-          .filter((o) => {
-            const key = `${o.bodyZone}:${o.label.toLowerCase().trim()}`;
-            if (seenKeys.has(key)) return false;
-            seenKeys.add(key);
-            return true;
-          })
-          .map((o) => ({
-            ...o,
-            label: enforceNonDiagnosticLanguage(o.label).text,
-            notes: enforceNonDiagnosticLanguage(o.notes).text,
-          }))
-      : [];
+    const safeObs = validated.data.observations
+      .filter((o) => {
+        const key = `${o.bodyZone}:${o.label.toLowerCase().trim()}`;
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
+        return true;
+      })
+      .map((o) => ({
+        ...o,
+        label: enforceNonDiagnosticLanguage(o.label).text,
+        notes: enforceNonDiagnosticLanguage(o.notes).text,
+      }));
 
     return secureJson({
       configured: true,
       model,
       mediaKind,
-      schemaValidated: validated.success,
-      personProfile: validated.success ? validated.data.personProfile ?? null : null,
-      suggestedTriage: validated.success ? validated.data.suggestedTriage ?? null : null,
-      triageReason: validated.success ? validated.data.triageReason ?? null : null,
+      schemaValidated: true,
+      personProfile: validated.data.personProfile ?? null,
+      suggestedTriage: validated.data.suggestedTriage ?? null,
+      triageReason: validated.data.triageReason ?? null,
       observations: safeObs,
-      idTraits: validated.success ? validated.data.idTraits : [],
+      idTraits: validated.data.idTraits,
     });
   } catch (err) {
     const isTimeout = err instanceof DOMException && err.name === "TimeoutError";

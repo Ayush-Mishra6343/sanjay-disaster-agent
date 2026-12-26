@@ -729,7 +729,15 @@ export function OpsMap({
       <div className="pointer-events-none hidden sm:flex absolute bottom-3 left-3 items-center gap-1.5 rounded-full glass-sheet px-2.5 py-1 text-[10px] font-mono-nums text-[var(--text-secondary)]">
         <span>Kanpur{viewMode !== "flat" ? " · 3D Map" : " · 2D Map"}</span>
         <span>·</span>
-        <span>{location.source === "AUTO_GPS" ? "Live GPS" : "Manual pin"}</span>
+        <span>
+          {location.source === "AUTO_GPS"
+            ? "Live GPS"
+            : location.source === "DEMO_LOCATION"
+              ? "Demo coordinates"
+              : location.source === "VOICE_LANDMARK"
+                ? "Voice landmark"
+                : "Manual pin"}
+        </span>
         {allowPinDrop && <span className="text-[var(--accent-ops)]">· Click to place pin</span>}
       </div>
     </div>

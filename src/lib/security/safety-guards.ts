@@ -93,7 +93,22 @@ export function safeParseJsonObject(raw: string): Record<string, unknown> | null
 }
 
 /**
- * Detect red-flag terms without false-triggering on negated statements.
+ * Detect interrogative utterances in English or Hindi so questions like
+ * "is patient unconscious?" never trigger deterioration escalations.
+ */
+export function isQuestionUtterance(text: string): boolean {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) return false;
+  if (/[?？]\s*$/.test(trimmed)) return true;
+  return (
+    /^(?:is|are|was|were|has|have|had|did|does|do|can|could|should|will|would|what|which|where|when|who|how)(?!['’]t\b)\b/i.test(
+      trimmed
+    ) || /^(?:क्या|कहाँ|कहा|कब|कौन|कितने)(?=\s|$|[?,।])/i.test(trimmed)
+  );
+}
+
+/**
+ * Detect red-flag terms without false-triggering on negated statements or questions.
  * Exception: airway/breathing/pulse negation phrases ("not breathing", "सांस नहीं", "no pulse")
  * ARE critical red flags themselves.
  */
@@ -110,6 +125,10 @@ export function extractActiveRedFlags(texts: string[]): {
     "नब्ज नहीं",
   ];
 
+  const SINGLE_VOMIT_RE =
+    /\b(?:vomit(?:ed|ing)?\s+(?:once|one\s+time|1\s+time)|(?:once|one\s+time|1\s+time|single)\s+vomit(?:ed|ing)?)\b/i;
+  const SINGLE_VOMIT_HI_RE = /(?:एक\s+बार\s+उल्टी|उल्टी\s+एक\s+बार)/i;
+
   const DANGER_TERMS: { label: string; keys: string[] }[] = [
     { label: "Repeated vomiting (TBI red flag)", keys: ["vomit", "उल्टी"] },
     { label: "Loss of consciousness / unresponsiveness", keys: ["unconscious", "behosh", "बेहोश", "brief loc", "unresponsive"] },
@@ -122,11 +141,16 @@ export function extractActiveRedFlags(texts: string[]): {
   const found = new Set<string>();
   let requiresFreshErAck = false;
 
-  // Clause-scoped negation: "no bleeding, patient is unconscious" MUST still trigger unresponsiveness!
+  // Clause-scoped negation: "no bleeding, patient is unconscious" and punctuation-less
+  // "no vomiting patient is unconscious" MUST still trigger unresponsiveness!
   for (const raw of texts) {
+    if (isQuestionUtterance(raw)) continue;
+
     const clauses = String(raw ?? "")
       .toLowerCase()
-      .split(/[,.;]+|\s+(?:and|but|however|lekin|aur)\s+|\s*(?:लेकिन|मगर|और)\s*/i)
+      .split(
+        /[,.;]+|\s+(?:and|but|however|lekin|aur)\s+|\s*(?:लेकिन|मगर|और)\s*|\s+(?=(?:patient|he|she|they|person|victim|मरीज|वो|यह)\s+(?:is|has|was|looks|seems|है|को)(?=\s|$))/i
+      )
       .map((c) => c.trim())
       .filter(Boolean);
 
@@ -141,6 +165,13 @@ export function extractActiveRedFlags(texts: string[]): {
       for (const term of DANGER_TERMS) {
         if (term.keys.some((k) => clause.includes(k))) {
           if (negated) continue;
+          if (
+            term.label === "Repeated vomiting (TBI red flag)" &&
+            (SINGLE_VOMIT_RE.test(clause) || SINGLE_VOMIT_HI_RE.test(clause))
+          ) {
+            found.add("Vomiting reported (monitor closely)");
+            continue;
+          }
           found.add(term.label);
           if (
             term.label.includes("vomiting") ||
