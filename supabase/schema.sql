@@ -15,7 +15,7 @@ create type case_status as enum (
   'RE_ACKNOWLEDGED',
   'ARRIVED_QR_VERIFIED'
 );
-create type gps_source as enum ('AUTO_GPS', 'MANUAL_PIN', 'VOICE_LANDMARK');
+create type gps_source as enum ('AUTO_GPS', 'MANUAL_PIN', 'VOICE_LANDMARK', 'DEMO_LOCATION');
 
 -- 1. Participating hospitals
 create table if not exists hospitals (
@@ -198,11 +198,11 @@ insert into hospitals (id, name, short_name, lat, lng, trauma_beds_available, ic
   ('hosp-fortune', 'Fortune Hospital', 'Fortune', 26.4879, 80.2893, 5, false, 'AVAILABLE', 14, 'CLEAR', 0, 'NH34 · Kalyanpur Rd')
 on conflict (id) do nothing;
 
--- Seed initial demo cases across Kanpur (load-balanced across hospitals)
+-- Seed initial demo cases across Kanpur (honest demo coordinates, load-balanced across hospitals)
 insert into rescue_cases (tag_id, triage, status, alert_version, requires_fresh_ack, assigned_hospital_id, recommended_hospital_id, lat, lng, gps_accuracy_m, gps_source, landmark, consciousness) values
-  ('SJ-042', null, 'CAPTURED', 1, false, null, 'hosp-city', 26.4758, 80.3168, 6, 'AUTO_GPS', 'Moti Jheel Rd, Swaroop Nagar, Kanpur', 'Brief LOC'),
-  ('SJ-019', 'AMBER', 'ACCEPTED', 1, false, 'hosp-apex', 'hosp-apex', 26.4829, 80.3001, 8, 'AUTO_GPS', 'Rawatpur Crossing, GT Rd, Kanpur', 'Alert'),
-  ('SJ-043', 'GREEN', 'ALERT_SENT', 1, false, 'hosp-mariampur', 'hosp-mariampur', 26.4665, 80.3115, 10, 'AUTO_GPS', 'Mariampur Rd, Govind Nagar, Kanpur', 'Alert')
+  ('SJ-042', null, 'CAPTURED', 1, false, null, 'hosp-city', 26.4758, 80.3168, 0, 'DEMO_LOCATION', 'Moti Jheel Rd, Swaroop Nagar, Kanpur (Demo)', 'Brief LOC'),
+  ('SJ-019', 'AMBER', 'ACCEPTED', 1, false, 'hosp-apex', 'hosp-apex', 26.4829, 80.3001, 0, 'DEMO_LOCATION', 'Rawatpur Crossing, GT Rd, Kanpur (Demo)', 'Alert'),
+  ('SJ-043', 'GREEN', 'ALERT_SENT', 1, false, 'hosp-mariampur', 'hosp-mariampur', 26.4665, 80.3115, 0, 'DEMO_LOCATION', 'Mariampur Rd, Govind Nagar, Kanpur (Demo)', 'Alert')
 on conflict (tag_id) do nothing;
 
 alter publication supabase_realtime add table rescue_cases;
