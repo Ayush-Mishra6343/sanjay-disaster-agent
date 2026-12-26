@@ -16,7 +16,6 @@ import {
   Camera,
   Hospital,
   QrCode,
-  Activity,
   AlertTriangle,
   XCircle,
   Users,
@@ -41,7 +40,6 @@ const NAV_ITEMS = [
   { href: "/hospital", label: "Hospitals", short: "Hospital", icon: Hospital },
   { href: "/family", label: "Find Family", short: "Family", icon: Users },
   { href: "/tag", label: "QR Wristbands", short: "QR Tags", icon: QrCode },
-  { href: "/health", label: "System Status", short: "Status", icon: Activity },
 ];
 
 const DEMO_STEPS = [
