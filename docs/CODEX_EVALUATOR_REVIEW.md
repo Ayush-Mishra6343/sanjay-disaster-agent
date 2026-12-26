@@ -17,6 +17,13 @@ Tested [the public SANJAY deployment](https://sanjay-disaster-agent.vercel.app) 
 
 **Scope:** No real patient photo, GPS location, family contact, dispatch or handoff was submitted. Hospital acceptance, QR camera and full ER walkthrough were blocked by the WebGL crash. Physical phone widths, microphone input, offline reload and independent two-device synchronization were outside this run. The newer store, auth and sync changes should be verified against their regression suite before closing their historical findings.
 
+### Latest source regression checks
+
+- Verified the local checkout against GitHub's Git tree for `e1ba99f`. Typecheck and optimized build passed. The existing suite passed **26/26** and the new evaluator suite passed **18/18** against the isolated local production server without integration credentials. HTTP page checks passed even though the browser reproduced the WebGL crash on the deployment.
+- Isolated current-store tests confirmed that pre-acceptance and duplicate QR scans are blocked, repeated acceptance at the same hospital reserves one bed, a new patient without GPS receives a demo location, and offline replay preserves a checked observation. Seeded patients still report fixture coordinates as live.
+- **Remaining verification gap:** After simulated acceptance, a valid scan produced `ARRIVED_QR_VERIFIED` even when the mocked verification endpoint returned a failure. See [the current store](https://github.com/Ayush-Mishra6343/sanjay-disaster-agent/blob/e1ba99f8244c3a0ef1b915266c17fcde7dd8833c/src/lib/sanjay-store.tsx#L1996). Keep the UI receipt pending until the authorized server confirms the current tag, recipient and alert version. This was reproduced locally only.
+- Current sync source now excludes clinical observations, traits, names, contact data and coordinates from the public summary, and local selection no longer follows the remote device. A full authorized clinical handoff and persistence remain unverified across devices.
+
 ## Historical repository review — d9ab6a5
 
 **Verdict:** The prototype compiles and its existing API suite passes. It is not yet ready to be represented as a live disaster dispatch, medical triage, or secure patient registry system. Fix the P0 workflow and truthful-state issues before further visual effects.
