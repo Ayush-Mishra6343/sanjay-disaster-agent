@@ -362,7 +362,9 @@ export default function SpatialCommandHome() {
               const shortLabel = (() => {
                 const obs = c.clinicalObservations[0]?.label;
                 if (obs) {
-                  return obs.replace(/^Visible\s+/i, "").replace(/^Suspected\s+/i, "");
+                  return obs
+                    .replace(/^(?:Visible|Suspected|Shallow)\s+/i, "")
+                    .trim();
                 }
                 const build = c.personProfile?.apparentBuild;
                 if (build) return build;
@@ -414,14 +416,14 @@ export default function SpatialCommandHome() {
             className="glass-sheet rounded-xl px-2 py-2 flex flex-col items-center gap-1 text-[10px] font-medium hover:opacity-90 transition-opacity"
           >
             <Camera className="h-3.5 w-3.5 text-[var(--accent-ops)]" />
-            Capture
+            Intake
           </Link>
           <Link
             href="/hospital"
             className="glass-sheet rounded-xl px-2 py-2 flex flex-col items-center gap-1 text-[10px] font-medium hover:opacity-90 transition-opacity"
           >
             <Hospital className="h-3.5 w-3.5 text-[var(--triage-green)]" />
-            ER
+            Hospital
           </Link>
           <Link
             href="/family"
@@ -487,7 +489,7 @@ export default function SpatialCommandHome() {
                 onClick={approveReroute}
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-ops-fill)] text-white px-3 py-1.5 text-xs font-semibold hover:opacity-90 active:scale-[0.97] transition-transform cursor-pointer"
               >
-                Approve Reroute
+                Approve Redirect
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -498,9 +500,9 @@ export default function SpatialCommandHome() {
         <div className="px-3 pt-2.5 pb-1 flex items-center gap-1 border-b border-[var(--border-hairline)] isolate">
           {(
             [
-              { id: "trace", label: `Trace (${activeCase.traces.length})` },
+              { id: "trace", label: `Activity (${activeCase.traces.length})` },
               { id: "hospitals", label: `Hospitals (${hospitals.length})` },
-              { id: "reunify", label: "Reunify" },
+              { id: "reunify", label: "ID Match" },
             ] as const
           ).map((t) => (
             <button

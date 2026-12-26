@@ -36,12 +36,12 @@ import {
 } from "@/components/ui/dialog";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Command", short: "Map", icon: MapIcon },
-  { href: "/field", label: "Capture", short: "Capture", icon: Camera },
-  { href: "/hospital", label: "Hospital ER", short: "ER", icon: Hospital },
-  { href: "/family", label: "Family", short: "Family", icon: Users },
-  { href: "/tag", label: "Tags", short: "Tags", icon: QrCode },
-  { href: "/health", label: "Health", short: "Health", icon: Activity },
+  { href: "/", label: "Live Map", short: "Map", icon: MapIcon },
+  { href: "/field", label: "Add Patient", short: "Intake", icon: Camera },
+  { href: "/hospital", label: "Hospitals", short: "Hospital", icon: Hospital },
+  { href: "/family", label: "Find Family", short: "Family", icon: Users },
+  { href: "/tag", label: "QR Wristbands", short: "QR Tags", icon: QrCode },
+  { href: "/health", label: "System Status", short: "Status", icon: Activity },
 ];
 
 const DEMO_STEPS = [

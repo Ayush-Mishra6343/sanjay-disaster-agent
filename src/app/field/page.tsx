@@ -442,7 +442,7 @@ export default function SpatialFieldStudio() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent-ops)]">
                   <UserRound className="h-4 w-4" strokeWidth={1.75} />
-                  1 · Auto Person ID ({activeCase.tagId})
+                  1 · Identity Clues — Private ({activeCase.tagId})
                 </div>
 
                 {/* Adult / Child (JumpSTART) Toggle */}
@@ -454,7 +454,7 @@ export default function SpatialFieldStudio() {
                   {(
                     [
                       { value: "adult", label: "Adult" },
-                      { value: "child", label: "Child · JumpSTART" },
+                      { value: "child", label: "Child" },
                     ] as const
                   ).map((opt) => {
                     const active = ageGroup === opt.value;
@@ -639,7 +639,7 @@ export default function SpatialFieldStudio() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--triage-red)]">
                   <Stethoscope className="h-4 w-4" strokeWidth={1.75} />
-                  2 · Detected Injuries ({zoneObs.length})
+                  2 · Injuries & Priority ({zoneObs.length})
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -774,8 +774,11 @@ export default function SpatialFieldStudio() {
               {/* Compact AVPU + Resp + Pulse Rapid Assessment Grid */}
               <div className="space-y-2.5 pt-1">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="w-12 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    AVPU
+                  <span
+                    className="w-20 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    title="Consciousness level (AVPU scale)"
+                  >
+                    Awareness
                   </span>
                   {AVPU_OPTIONS.map((opt) => {
                     const active = activeCase.consciousness === opt.value;
@@ -798,15 +801,15 @@ export default function SpatialFieldStudio() {
                   })}
                   {activeCase.consciousness === "Brief LOC" && (
                     <span className="ml-1 rounded-full bg-[var(--triage-amber-soft)] border border-[var(--triage-amber-border)] px-2 py-0.5 text-[11px] font-medium text-[var(--triage-amber)]">
-                      Prior: Brief LOC
+                      Was briefly unconscious
                     </span>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="w-12 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Resp
+                    <span className="w-20 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Breathing
                     </span>
                     {RESP_OPTIONS.map((r) => {
                       const active = activeCase.respirations === r;

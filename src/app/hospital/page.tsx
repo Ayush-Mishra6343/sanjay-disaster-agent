@@ -155,7 +155,7 @@ export default function SpatialHospitalErPage() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-semibold tracking-tight">
-                Hospital ER · <span className="font-mono-nums">{activeCase.tagId}</span>
+                Hospital Reception · <span className="font-mono-nums">{activeCase.tagId}</span>
               </h1>
               <select
                 aria-label="Switch incoming patient tag"
@@ -342,7 +342,7 @@ export default function SpatialHospitalErPage() {
           {/* Left: Incoming Trauma Feed */}
           <div className="lg:col-span-5 space-y-3">
             <div className="flex items-baseline justify-between">
-              <h2 className="text-sm font-semibold">Incoming Trauma Feed</h2>
+              <h2 className="text-sm font-semibold">Reported Injuries</h2>
               <span className="font-mono-nums text-[11px] text-[var(--text-muted)]">
                 Alert v{activeCase.alertVersion}
               </span>
@@ -423,9 +423,9 @@ export default function SpatialHospitalErPage() {
             <div className="px-4 border-b border-[var(--border-hairline)] flex items-center gap-4">
               {(
                 [
-                  { id: "qr", label: "QR Arrival", icon: QrCode },
-                  { id: "body", label: "Clinical Body", icon: User },
-                  { id: "vault", label: "Restricted Vault", icon: Lock },
+                  { id: "qr", label: "Scan QR", icon: QrCode },
+                  { id: "body", label: "Injury Map", icon: User },
+                  { id: "vault", label: "Private ID Clues", icon: Lock },
                 ] as const
               ).map((item) => {
                 const active = tab === item.id;
