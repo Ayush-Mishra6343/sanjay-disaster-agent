@@ -1,12 +1,51 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
-import { Mic, Square, Volume2, VolumeX, ArrowUp, X, Loader2 } from "lucide-react";
+import {
+  Mic,
+  Square,
+  Volume2,
+  VolumeX,
+  ArrowUp,
+  X,
+  Loader2,
+  RotateCcw,
+  ChevronDown,
+  ChevronUp,
+  ArrowUpRight,
+} from "lucide-react";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
+import { extractActiveRedFlags } from "@/lib/security/safety-guards";
 import { cn } from "@/lib/utils";
 import type { BodyZoneId } from "@/lib/sanjay-types";
 import { toast } from "sonner";
+
+type VoicePhase = "idle" | "listening" | "transcribing" | "checking" | "speaking";
+
+interface VoiceReply {
+  text: string;
+  evidence: string;
+  engine: string;
+  isAlert?: boolean;
+}
+
+interface VoiceTurn {
+  id: string;
+  userText: string;
+  replyText: string;
+  evidence: string;
+  engine: string;
+  timestamp: string;
+}
+
+const ALLOWED_NAV_ROUTES = new Set(["/", "/field", "/hospital", "/family", "/tag", "/health"]);
+
+const VAD_SPEECH_RMS = 0.032;
+const VAD_SILENCE_RMS = 0.022;
+const VAD_SILENCE_MS = 1600;
+const UNDO_WINDOW_SECONDS = 8;
 
 function detectBodyZone(lower: string): BodyZoneId {
   if (lower.includes("right arm") || lower.includes("right forearm") || lower.includes("दाहिने हाथ"))
@@ -22,15 +61,65 @@ function detectBodyZone(lower: string): BodyZoneId {
   if (lower.includes("right leg") || lower.includes("दाहिने पैर")) return "right-shin";
   if (lower.includes("left leg") || lower.includes("बाएँ पैर") || lower.includes("leg") || lower.includes("पैर"))
     return "left-shin";
-  if (lower.includes("neck") || lower.includes("गर्दन")) return "neck";
+  if (lower.includes("neck") || lower.includes("गर्दन") || lower.includes("throat") || lower.includes("गला"))
+    return "neck";
   return "head";
 }
 
-function hasNegation(lower: string): boolean {
-  return /\b(no|not|never|without|denied)\b/.test(lower) || lower.includes("नहीं");
+function detectDeteriorationBodyZone(lower: string, flags: string[]): BodyZoneId {
+  if (
+    lower.includes("neck") ||
+    lower.includes("गर्दन") ||
+    lower.includes("throat") ||
+    lower.includes("गला") ||
+    lower.includes("chok")
+  ) {
+    return "neck";
+  }
+  const isAirwayOrBreathing =
+    lower.includes("breathing") ||
+    lower.includes("सांस") ||
+    lower.includes("साँस") ||
+    lower.includes("airway") ||
+    lower.includes("chest") ||
+    lower.includes("छाती") ||
+    lower.includes("pulse") ||
+    lower.includes("नब्ज") ||
+    flags.some((f) => f.toLowerCase().includes("airway") || f.toLowerCase().includes("breathing"));
+  if (isAirwayOrBreathing) return "chest";
+  return detectBodyZone(lower);
+}
+
+function resolveEvidenceRoute(evidence: string): string | null {
+  const up = evidence.toUpperCase();
+  if (up.includes("ALERT_V") || up.includes("QR") || up.includes("HOSPITAL")) return "/hospital";
+  if (up.includes("REUNIFY") || up.includes("FAMILY")) return "/family";
+  if (up.includes("VOICE") || up.includes("NEW_TAG")) return "/field";
+  return null;
+}
+
+function formatNowShort(): string {
+  return new Date().toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function vibrate(pattern: number[]) {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // ignore unsupported vibration APIs
+  }
 }
 
 export function VoiceBar({ floating = false }: { floating?: boolean }) {
+  const router = useRouter();
+  const sanjay = useSanjay();
   const {
     activeCase,
     cases,
@@ -39,20 +128,26 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     triggerDeterioration,
     addObservation,
     addTrace,
-  } = useSanjay();
+  } = sanjay;
+  const undoLastDeterioration = (
+    sanjay as typeof sanjay & { undoLastDeterioration?: () => void }
+  ).undoLastDeterioration;
 
-  const [listening, setListening] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
+  const [phase, setPhase] = useState<VoicePhase>("idle");
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [levels, setLevels] = useState<number[]>([0.2, 0.25, 0.2, 0.25, 0.2]);
   const [transcript, setTranscript] = useState("");
-  const [lastReply, setLastReply] = useState<{
-    text: string;
-    evidence: string;
-    engine: string;
-  } | null>(null);
-  const [lang, setLang] = useState<"hi-IN" | "en-IN">("hi-IN");
-  const [busy, setBusy] = useState(false);
+  const [lastReply, setLastReply] = useState<VoiceReply | null>(null);
+  const [history, setHistory] = useState<VoiceTurn[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [undoSecondsLeft, setUndoSecondsLeft] = useState(0);
+  const [lang, setLang] = useState<"hi-IN" | "en-IN">("en-IN");
+
+  const listening = phase === "listening";
+  const transcribing = phase === "transcribing";
+  const checking = phase === "checking";
+  const speaking = phase === "speaking";
+  const busy = transcribing || checking;
 
   const mediaRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -65,6 +160,34 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
+  // VAD refs
+  const speechDetectedRef = useRef(false);
+  const silenceStartRef = useRef<number | null>(null);
+  const vadTriggeredRef = useRef(false);
+
+  // Elapsed timer for active non-idle phase
+  useEffect(() => {
+    if (phase === "idle") {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [phase]);
+
+  // 8-second countdown for Undo / Misheard button
+  useEffect(() => {
+    if (undoSecondsLeft <= 0) return;
+    const id = window.setTimeout(() => {
+      setUndoSecondsLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [undoSecondsLeft]);
+
   const stopAudioMeter = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -76,6 +199,8 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       // ignore
     }
     audioCtxRef.current = null;
+    speechDetectedRef.current = false;
+    silenceStartRef.current = null;
     setLevels([0.2, 0.25, 0.2, 0.25, 0.2]);
   }, []);
 
@@ -94,7 +219,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         // ignore
       }
     }
-    setSpeaking(false);
+    setPhase((p) => (p === "speaking" ? "idle" : p));
   }, []);
 
   useEffect(() => {
@@ -112,6 +237,25 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     };
   }, [stopAudioMeter, stopSpeaking]);
 
+  const pushHistory = useCallback(
+    (userText: string, replyText: string, evidence: string, engine: string) => {
+      setHistory((prev) =>
+        [
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            userText,
+            replyText,
+            evidence,
+            engine,
+            timestamp: formatNowShort(),
+          },
+          ...prev,
+        ].slice(0, 3)
+      );
+    },
+    []
+  );
+
   const speakWithSarvam = useCallback(
     async (text: string, targetLang: "hi-IN" | "en-IN") => {
       stopSpeaking();
@@ -126,15 +270,15 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           if (data.audioBase64) {
             const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
             audioRef.current = audio;
-            audio.onended = () => setSpeaking(false);
-            audio.onerror = () => setSpeaking(false);
-            setSpeaking(true);
+            audio.onended = () => setPhase((p) => (p === "speaking" ? "idle" : p));
+            audio.onerror = () => setPhase((p) => (p === "speaking" ? "idle" : p));
+            setPhase("speaking");
             await audio.play();
             return "Sarvam Voice";
           }
         }
       } catch {
-        setSpeaking(false);
+        setPhase((p) => (p === "speaking" ? "idle" : p));
         // Browser autoplay blocked or network hiccup -> fall through to Web Speech
       }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -142,66 +286,95 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(text);
           u.lang = targetLang;
-          u.onstart = () => setSpeaking(true);
-          u.onend = () => setSpeaking(false);
-          u.onerror = () => setSpeaking(false);
+          u.onstart = () => setPhase("speaking");
+          u.onend = () => setPhase((p) => (p === "speaking" ? "idle" : p));
+          u.onerror = () => setPhase((p) => (p === "speaking" ? "idle" : p));
           window.speechSynthesis.speak(u);
           return "Browser Voice";
         } catch {
-          setSpeaking(false);
+          setPhase((p) => (p === "speaking" ? "idle" : p));
         }
       }
+      setPhase("idle");
       return "Text";
     },
     [stopSpeaking]
   );
+
+  const handleUndoDeterioration = useCallback(() => {
+    stopSpeaking();
+    vibrate([25]);
+    setUndoSecondsLeft(0);
+    if (typeof undoLastDeterioration === "function") {
+      undoLastDeterioration();
+    }
+    const msg =
+      langRef.current === "hi-IN"
+        ? "अलर्ट वापस लिया गया — गलत आवाज़ पहचान रद्द।"
+        : "Escalation reverted — misheard voice alert cleared.";
+    setLastReply({ text: msg, evidence: "VOICE · UNDONE", engine: "Safety Guard", isAlert: false });
+    toast.success("Voice escalation reverted.");
+  }, [stopSpeaking, undoLastDeterioration]);
 
   const handleUtterance = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || busyRef.current) return;
       const activeLang = langRef.current;
-      setBusy(true);
+      setPhase("checking");
       setTranscript(trimmed);
       stopSpeaking();
 
       const lower = trimmed.toLowerCase();
 
-      // Immediate local clause-scoped safety check (zero LLM latency on life-safety danger signs)
-      const clauses = lower
-        .split(/[,.;]+|\s+(?:and|but|however|lekin|aur)\s+|\s*(?:लेकिन|मगर|और)\s*/i)
-        .map((c) => c.trim())
-        .filter(Boolean);
-      const isDeterioration = clauses.some((clause) => {
-        const criticalNeg = ["not breathing", "no breathing", "सांस नहीं", "साँस नहीं", "no pulse", "नब्ज नहीं"].some(
-          (k) => clause.includes(k)
-        );
-        if (criticalNeg) return true;
-        const hitsDanger = ["उल्टी", "vomit", "behosh", "बेहोश", "unconscious", "seizure", "दौरा"].some(
-          (k) => clause.includes(k)
-        );
-        return hitsDanger && !hasNegation(clause);
-      });
+      // Unified clause-scoped safety check (zero LLM latency on life-safety danger signs)
+      const redCheck = extractActiveRedFlags([trimmed]);
 
-      if (isDeterioration) {
+      if (redCheck.requiresFreshErAck) {
         const nextV = activeCase.alertVersion + 1;
-        triggerDeterioration(
+        const zone = detectDeteriorationBodyZone(lower, redCheck.flags);
+        const label =
           lower.includes("उल्टी") || lower.includes("vomit")
             ? "Repeated vomiting reported in transit"
-            : lower.includes("breathing") || lower.includes("सांस")
+            : lower.includes("breathing") ||
+              lower.includes("सांस") ||
+              lower.includes("साँस") ||
+              lower.includes("airway") ||
+              lower.includes("chok") ||
+              lower.includes("pulse") ||
+              lower.includes("नब्ज")
             ? "Airway / breathing distress reported"
-            : "Loss of consciousness reported",
+            : lower.includes("seizure") || lower.includes("दौरा")
+            ? "Seizure activity reported in transit"
+            : "Loss of consciousness reported";
+
+        // Pass detected bodyZone as optional 4th argument to triggerDeterioration
+        (
+          triggerDeterioration as (
+            l: string,
+            n: string,
+            s?: typeof activeCase.clinicalObservations[number]["source"],
+            bz?: BodyZoneId
+          ) => void
+        )(
+          label,
           `Voice report: "${trimmed}". Fresh ER acknowledgement required.`,
-          "VOICE_RESPONDER"
+          "VOICE_RESPONDER",
+          zone
         );
+
+        vibrate([60, 40, 60]);
+        setUndoSecondsLeft(UNDO_WINDOW_SECONDS);
+
         const replyText =
           activeLang === "hi-IN"
             ? `गंभीर अपडेट v${nextV} भेजा गया। अस्पताल से नई पुष्टि माँगी गई है।`
             : `Alert escalated to v${nextV}. Fresh ER acknowledgement requested.`;
-        setLastReply({ text: replyText, evidence: `ALERT_V${nextV}`, engine: "Safety Guard" });
+        const ev = `ALERT_V${nextV}`;
+        setLastReply({ text: replyText, evidence: ev, engine: "Safety Guard", isAlert: true });
+        pushHistory(trimmed, replyText, ev, "Safety Guard");
         const engine = await speakWithSarvam(replyText, activeLang);
-        setLastReply({ text: replyText, evidence: `ALERT_V${nextV}`, engine });
-        setBusy(false);
+        setLastReply({ text: replyText, evidence: ev, engine, isAlert: true });
         return;
       }
 
@@ -261,14 +434,18 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
               label?: string;
               severityFlag?: "RED_FLAG" | "CAUTION" | "INFO";
             } | null;
+            action?: {
+              type: "open_route" | "new_person" | "focus_hospital" | null;
+              target?: string;
+            } | null;
           };
 
-          if (data.intent === "new_person") {
+          if (data.intent === "new_person" || data.action?.type === "new_person") {
             createNewCase();
           } else if (data.intent === "log_observation" && data.observation?.label) {
             addObservation({
               bodyZone: data.observation.bodyZone || detectBodyZone(lower),
-              label: data.observation.label.slice(0, 70),
+              label: data.observation.label.slice(0, 80),
               severityFlag: data.observation.severityFlag || "CAUTION",
               notes: `Voice report: "${trimmed.slice(0, 120)}"`,
               source: "VOICE_RESPONDER",
@@ -276,16 +453,28 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             });
           }
 
+          if (
+            data.action?.type === "open_route" &&
+            data.action.target &&
+            ALLOWED_NAV_ROUTES.has(data.action.target)
+          ) {
+            router.push(data.action.target);
+          }
+
           const replyText = activeLang === "hi-IN" ? data.replyHi : data.replyEn;
-          setLastReply({ text: replyText, evidence: data.evidence, engine: data.engine });
+          const isAlert =
+            data.intent === "deterioration" ||
+            data.evidence.toUpperCase().includes("ALERT_V") ||
+            data.evidence.toUpperCase().includes("RED_FLAG");
+          setLastReply({ text: replyText, evidence: data.evidence, engine: data.engine, isAlert });
+          pushHistory(trimmed, replyText, data.evidence, data.engine);
           addTrace({
             stepType: "VOICE_PARSE",
             summary: `Voice (${data.intent}): "${trimmed.slice(0, 48)}"`,
             evidenceRef: `${data.evidence} · ${data.engine}`,
           });
           const engine = await speakWithSarvam(replyText, activeLang);
-          setLastReply({ text: replyText, evidence: data.evidence, engine });
-          setBusy(false);
+          setLastReply({ text: replyText, evidence: data.evidence, engine, isAlert });
           return;
         }
       } catch {
@@ -296,8 +485,9 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         activeLang === "hi-IN"
           ? `टैग ${activeCase.tagId} सक्रिय है। नेटवर्क दोबारा जांचें।`
           : `Tag ${activeCase.tagId} is active. Voice agent unreachable right now.`;
-      setLastReply({ text: fallbackReply, evidence: "OFFLINE", engine: "Local" });
-      setBusy(false);
+      setLastReply({ text: fallbackReply, evidence: "OFFLINE", engine: "Local", isAlert: false });
+      pushHistory(trimmed, fallbackReply, "OFFLINE", "Local");
+      setPhase("idle");
     },
     [
       activeCase,
@@ -306,6 +496,8 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       addObservation,
       addTrace,
       createNewCase,
+      pushHistory,
+      router,
       speakWithSarvam,
       stopSpeaking,
       triggerDeterioration,
@@ -317,20 +509,61 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
 
   const startLiveAmplitudeMeter = (stream: MediaStream) => {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       audioCtxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 64;
+      analyser.fftSize = 256;
       source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
+      const freqData = new Uint8Array(analyser.frequencyBinCount);
+      const timeData = new Uint8Array(analyser.fftSize);
+
+      speechDetectedRef.current = false;
+      silenceStartRef.current = null;
+      vadTriggeredRef.current = false;
 
       const tick = () => {
-        analyser.getByteFrequencyData(data);
-        const bars = [1, 3, 5, 7, 9].map((idx) => Math.max(0.18, Math.min(1, (data[idx] ?? 0) / 145)));
+        analyser.getByteFrequencyData(freqData);
+        const bars = [2, 6, 10, 14, 18].map((idx) =>
+          Math.max(0.18, Math.min(1, (freqData[idx] ?? 0) / 145))
+        );
         setLevels(bars);
+
+        // RMS silence auto-stop (VAD): after speech exceeds threshold, 1.6s silence auto-stops
+        analyser.getByteTimeDomainData(timeData);
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const norm = (timeData[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        const rms = Math.sqrt(sumSq / timeData.length);
+        const now = performance.now();
+
+        if (rms >= VAD_SPEECH_RMS) {
+          speechDetectedRef.current = true;
+          silenceStartRef.current = null;
+        } else if (speechDetectedRef.current && rms < VAD_SILENCE_RMS) {
+          if (silenceStartRef.current === null) {
+            silenceStartRef.current = now;
+          } else if (now - silenceStartRef.current >= VAD_SILENCE_MS && !vadTriggeredRef.current) {
+            vadTriggeredRef.current = true;
+            try {
+              if (mediaRef.current && mediaRef.current.state === "recording") {
+                vibrate([25]);
+                mediaRef.current.stop();
+              }
+            } catch {
+              // ignore
+            }
+            stopAudioMeter();
+            return;
+          }
+        }
+
         rafRef.current = requestAnimationFrame(tick);
       };
       rafRef.current = requestAnimationFrame(tick);
@@ -344,13 +577,14 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     stopSpeaking();
 
     if (listening) {
+      vibrate([25]);
       try {
         mediaRef.current?.stop();
       } catch {
         // ignore
       }
       stopAudioMeter();
-      setListening(false);
+      setPhase("transcribing");
       return;
     }
 
@@ -383,13 +617,14 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         const baseMime = (mr.mimeType || "audio/webm").toLowerCase().split(";")[0].trim() || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: baseMime });
         if (blob.size < 256) {
+          setPhase("idle");
           toast.info("Audio too short — speak clearly, then tap Stop.");
           return;
         }
         const form = new FormData();
         form.append("file", blob, `utterance.${ext}`);
         form.append("language_code", langRef.current);
-        setTranscribing(true);
+        setPhase("transcribing");
         try {
           const res = await fetch("/api/voice/stt", { method: "POST", body: form });
           const data = (await res.json().catch(() => ({}))) as {
@@ -400,6 +635,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             status?: number;
           };
           if (!res.ok) {
+            setPhase("idle");
             toast.error(
               data.error
                 ? `${data.error}${data.status ? ` (HTTP ${data.status})` : ""}`
@@ -408,6 +644,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             return;
           }
           if (data.configured === false) {
+            setPhase("idle");
             toast.info(data.note || "Add SARVAM_API_KEY for live speech.");
             return;
           }
@@ -415,24 +652,47 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           if (clean) {
             await handleUtteranceRef.current(clean);
           } else {
+            setPhase("idle");
             toast.info("No speech heard — check mic input or speak closer.");
           }
         } catch {
+          setPhase("idle");
           toast.error("Voice service unreachable — type or tap a quick prompt.");
-        } finally {
-          setTranscribing(false);
         }
       };
 
       // Timeslice 250ms guarantees chunks flush reliably on Chrome/Edge/Windows headsets
       mr.start(250);
       mediaRef.current = mr;
-      setListening(true);
+      vibrate([25]);
+      setPhase("listening");
     } catch {
       stopAudioMeter();
+      setPhase("idle");
       toast.error("Microphone permission denied — allow mic in browser or type below.");
     }
   };
+
+  const isAlert = Boolean(
+    lastReply &&
+      (lastReply.isAlert ||
+        lastReply.evidence.toUpperCase().includes("ALERT_V") ||
+        lastReply.evidence.toUpperCase().includes("RED_FLAG"))
+  );
+  const evidenceHref = lastReply ? resolveEvidenceRoute(lastReply.evidence) : null;
+
+  const phaseLabel =
+    phase === "listening"
+      ? `Listening…${elapsedSec > 0 ? ` ${elapsedSec}s` : ""}`
+      : phase === "transcribing"
+      ? `Transcribing…${elapsedSec > 0 ? ` ${elapsedSec}s` : ""}`
+      : phase === "checking"
+      ? `Checking records…${elapsedSec > 0 ? ` ${elapsedSec}s` : ""}`
+      : phase === "speaking"
+      ? "Speaking…"
+      : lang === "hi-IN"
+      ? "पूछें: “कौन सा अस्पताल खाली है?”"
+      : "Ask: “Which hospital is open?”";
 
   return (
     <div
@@ -445,45 +705,145 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       <AnimatePresence>
         {lastReply && (
           <motion.div
-            aria-live="polite"
+            role={isAlert ? "alert" : "status"}
+            aria-live={isAlert ? "assertive" : "polite"}
             initial={{ opacity: 0, transform: "translateY(10px) scale(0.97)" }}
             animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }}
             exit={{ opacity: 0, transform: "translateY(6px) scale(0.97)" }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            className="surface-panel w-full rounded-2xl px-4 py-3 flex items-start justify-between gap-3"
+            className={cn(
+              "w-full rounded-2xl px-4 py-3 bg-[var(--bg-surface-elevated)]/95 backdrop-blur-xl border shadow-[var(--shadow-panel)]",
+              isAlert
+                ? "border-[var(--triage-red)]/70"
+                : "border-[var(--border-strong)]"
+            )}
           >
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-start gap-2 text-sm font-medium text-[var(--text-primary)] leading-snug">
-                {speaking ? (
-                  <button
-                    type="button"
-                    onClick={stopSpeaking}
-                    aria-label="Stop speaking"
-                    className="h-5 w-5 rounded-full bg-[var(--accent-ops-soft)] text-[var(--accent-ops)] inline-flex items-center justify-center shrink-0 mt-0.5 cursor-pointer"
-                    title="Interrupt / stop voice"
-                  >
-                    <VolumeX className="h-3.5 w-3.5" />
-                  </button>
-                ) : (
-                  <Volume2 className="h-4 w-4 text-[var(--accent-ops)] shrink-0 mt-0.5" />
-                )}
-                <span className="break-words">{lastReply.text}</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex items-start gap-2 text-sm font-medium text-[var(--text-primary)] leading-snug">
+                  {speaking ? (
+                    <button
+                      type="button"
+                      onClick={stopSpeaking}
+                      aria-label="Stop speaking"
+                      className="h-5 w-5 rounded-full bg-[var(--accent-ops-soft)] text-[var(--accent-ops)] inline-flex items-center justify-center shrink-0 mt-0.5 cursor-pointer"
+                      title="Interrupt / stop voice"
+                    >
+                      <VolumeX className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <Volume2
+                      className={cn(
+                        "h-4 w-4 shrink-0 mt-0.5",
+                        isAlert ? "text-[var(--triage-red)]" : "text-[var(--accent-ops)]"
+                      )}
+                    />
+                  )}
+                  <span className="break-words">{lastReply.text}</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pl-6">
+                  {evidenceHref ? (
+                    <button
+                      type="button"
+                      onClick={() => router.push(evidenceHref)}
+                      className={cn(
+                        "font-mono-nums text-[10px] inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 border transition-colors cursor-pointer",
+                        isAlert
+                          ? "border-[var(--triage-red)]/50 bg-[var(--triage-red-soft)] text-[var(--triage-red)] hover:opacity-85"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                      )}
+                      title={`Jump to ${evidenceHref}`}
+                    >
+                      {lastReply.evidence}
+                      <ArrowUpRight className="h-2.5 w-2.5" />
+                    </button>
+                  ) : (
+                    <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                      {lastReply.evidence}
+                    </span>
+                  )}
+
+                  <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                    · {lastReply.engine}
+                  </span>
+
+                  {undoSecondsLeft > 0 && isAlert && (
+                    <button
+                      type="button"
+                      onClick={handleUndoDeterioration}
+                      className="inline-flex items-center gap-1 rounded-md bg-[var(--triage-amber-soft)] border border-[var(--triage-amber)]/40 px-2 py-0.5 text-[10px] font-semibold text-[var(--triage-amber)] hover:opacity-90 active:scale-[0.97] cursor-pointer"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      Undo / Misheard ({undoSecondsLeft}s)
+                    </button>
+                  )}
+
+                  {history.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowHistory((s) => !s)}
+                      aria-expanded={showHistory}
+                      className="ml-auto inline-flex items-center gap-0.5 text-[10px] font-mono-nums text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      Log ({history.length})
+                      {showHistory ? (
+                        <ChevronUp className="h-3 w-3" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3" />
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="font-mono-nums text-[10px] text-[var(--text-muted)] pl-6">
-                {lastReply.evidence} · {lastReply.engine}
-              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  setLastReply(null);
+                  setShowHistory(false);
+                }}
+                aria-label="Dismiss reply"
+                className="h-6 w-6 rounded-full inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                stopSpeaking();
-                setLastReply(null);
-              }}
-              aria-label="Dismiss reply"
-              className="h-6 w-6 rounded-full inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+
+            {/* Compact collapsible last-3-turns voice log */}
+            <AnimatePresence>
+              {showHistory && history.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.16 }}
+                  className="overflow-hidden"
+                >
+                  <div className="mt-2.5 pt-2 border-t border-[var(--border-hairline)] space-y-1.5 pl-6">
+                    {history.map((turn) => (
+                      <div
+                        key={turn.id}
+                        className="text-[11px] leading-snug text-[var(--text-secondary)] flex flex-col gap-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[var(--text-primary)] truncate">
+                            “{turn.userText}”
+                          </span>
+                          <span className="font-mono-nums text-[9px] text-[var(--text-muted)] shrink-0">
+                            {turn.timestamp}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          {turn.replyText} <span className="font-mono-nums">{turn.evidence}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
         )}
       </AnimatePresence>
@@ -494,7 +854,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           "w-full rounded-2xl p-1.5 flex items-center gap-1.5 transition-shadow duration-200",
           floating ? "glass-sheet" : "bg-[var(--bg-subtle)]",
           listening && "ring-2 ring-[#ef4444]/60 shadow-[0_0_28px_rgba(239,68,68,0.28)]",
-          (transcribing || busy) && !listening && "ring-1 ring-[var(--accent-ops-fill)]/50"
+          (busy || speaking) && !listening && "ring-1 ring-[var(--accent-ops-fill)]/50"
         )}
       >
         <button
@@ -522,10 +882,17 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
               </span>
               <Square className="h-3 w-3 ml-0.5" />
             </>
-          ) : transcribing || busy ? (
+          ) : busy ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span className="hidden sm:inline">Thinking</span>
+              <span className="hidden sm:inline">
+                {transcribing ? "Transcribing" : "Checking"}
+              </span>
+            </>
+          ) : speaking ? (
+            <>
+              <Volume2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Speaking</span>
             </>
           ) : (
             <>
@@ -543,24 +910,30 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             if (e.key === "Enter" && !busy) void handleUtterance(transcript);
           }}
           aria-label="Ask SANJAY in Hindi or English"
-          placeholder={
-            listening
-              ? "Listening… tap Stop to send"
-              : transcribing
-              ? "Understanding your voice…"
-              : busy
-              ? "SANJAY is checking live records…"
-              : lang === "hi-IN"
-              ? "पूछें: “कौन सा अस्पताल खाली है?”"
-              : "Ask: “Which hospital is open?”"
-          }
+          placeholder={phaseLabel}
           className="h-10 flex-1 min-w-0 bg-transparent px-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
         />
+
+        {phase !== "idle" && (
+          <span
+            aria-live="polite"
+            className="hidden md:inline font-mono-nums text-[10px] text-[var(--text-muted)] px-1.5 shrink-0"
+          >
+            {phase === "listening"
+              ? `VAD ${elapsedSec}s`
+              : phase === "transcribing"
+              ? "STT"
+              : phase === "checking"
+              ? "AI"
+              : "TTS"}
+          </span>
+        )}
 
         <button
           type="button"
           onClick={() => setLang((l) => (l === "hi-IN" ? "en-IN" : "hi-IN"))}
           aria-label="Toggle Hindi or English"
+          title={lang === "en-IN" ? "Switch replies to Hindi (HI)" : "Switch replies to English (EN)"}
           className="h-8 px-2.5 rounded-lg text-[11px] font-mono-nums font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
         >
           {lang === "hi-IN" ? "HI" : "EN"}
@@ -577,24 +950,24 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         </button>
       </div>
 
-      {/* Quiet inline example prompts */}
+      {/* Bilingual first-impression example prompts */}
       <div className="hidden sm:flex items-center justify-center gap-3.5 text-[11px] text-[var(--text-muted)]">
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handleUtterance("कौन सा अस्पताल खाली है?")}
+          onClick={() => void handleUtterance("Which hospital is open?")}
           className="hover:text-[var(--text-primary)] transition-colors disabled:opacity-45 cursor-pointer"
         >
-          “कौन सा अस्पताल खाली है?”
+          “Which hospital is open?”
         </button>
         <span aria-hidden="true">·</span>
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handleUtterance("संजय, क्या ये अस्पताल पहुँच गए?")}
+          onClick={() => void handleUtterance("Did SJ-042 arrive?")}
           className="hover:text-[var(--text-primary)] transition-colors disabled:opacity-45 cursor-pointer"
         >
-          “क्या ये पहुँच गए?”
+          “Did SJ-042 arrive?”
         </button>
         <span aria-hidden="true">·</span>
         <button

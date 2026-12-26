@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { z } from "zod";
 import {
   enforceRateLimit,
   readJsonWithLimit,
@@ -11,8 +12,82 @@ import {
   sanitizeUserText,
 } from "@/lib/security/safety-guards";
 import { geminiFetchWithFailover, isGeminiConfigured } from "@/lib/security/gemini-keys";
+import { BODY_ZONES, type BodyZoneId } from "@/lib/sanjay-types";
 
 export const maxDuration = 30;
+
+const BODY_ZONE_VALUES = BODY_ZONES.map((z) => z.id) as [BodyZoneId, ...BodyZoneId[]];
+
+const ObservationSchema = z.object({
+  bodyZone: z.enum(BODY_ZONE_VALUES),
+  label: z.string().trim().min(1).max(80),
+  severityFlag: z.enum(["RED_FLAG", "CAUTION", "INFO"]),
+});
+
+const ALLOWED_ROUTES = new Set(["/", "/field", "/hospital", "/family", "/tag", "/health"]);
+
+const ActionSchema = z.object({
+  type: z.enum(["open_route", "new_person", "focus_hospital"]).nullable(),
+  target: z.string().trim().max(64).optional(),
+});
+
+export type VoiceAction = {
+  type: "open_route" | "new_person" | "focus_hospital" | null;
+  target?: string;
+} | null;
+
+function sanitizeAction(
+  rawAction: unknown,
+  intent: string,
+  hospitals: AskBody["hospitals"]
+): VoiceAction {
+  if (intent === "new_person") {
+    return { type: "new_person" };
+  }
+  const parsed = ActionSchema.safeParse(rawAction);
+  if (!parsed.success || !parsed.data.type) return null;
+
+  const { type, target } = parsed.data;
+  if (type === "new_person") {
+    return { type: "new_person" };
+  }
+  if (type === "open_route") {
+    const cleanTarget = target ? sanitizeUserText(target, 32) : "";
+    if (!ALLOWED_ROUTES.has(cleanTarget)) return null;
+    return { type: "open_route", target: cleanTarget };
+  }
+  if (type === "focus_hospital") {
+    const cleanTarget = target ? sanitizeUserText(target, 64) : "";
+    if (!cleanTarget) return null;
+    const exists = (hospitals ?? []).some((h) => h.id === cleanTarget);
+    if (!exists && (hospitals?.length ?? 0) > 0) return null;
+    return { type: "focus_hospital", target: cleanTarget };
+  }
+  return null;
+}
+
+function detectNavigationAction(utterance: string): VoiceAction {
+  const lower = utterance.toLowerCase();
+  const wantsNav = /\b(open|go to|show|navigate|switch to|view)\b/.test(lower) ||
+    lower.includes("खोलो") ||
+    lower.includes("दिखाओ") ||
+    lower.includes("चलो");
+  if (!wantsNav) return null;
+
+  if (lower.includes("hospital") || lower.includes("अस्पताल") || /\ber\b/.test(lower)) {
+    return { type: "open_route", target: "/hospital" };
+  }
+  if (lower.includes("family") || lower.includes("परिवार") || lower.includes("reunif")) {
+    return { type: "open_route", target: "/family" };
+  }
+  if (lower.includes("field") || lower.includes("capture") || lower.includes("camera") || lower.includes("फ़ोटो") || lower.includes("फोटो")) {
+    return { type: "open_route", target: "/field" };
+  }
+  if (lower.includes("tag") || lower.includes("qr") || lower.includes("टैग")) {
+    return { type: "open_route", target: "/tag" };
+  }
+  return null;
+}
 
 interface AskBody {
   utterance?: string;
@@ -62,6 +137,26 @@ function deterministicFallback(utterance: string, body: AskBody) {
       replyEn: `Critical change detected. Escalating to Alert v${(c.alertVersion ?? 1) + 1} — fresh ER acknowledgement required.`,
       evidence: `[SAFETY_GUARD · RED_FLAG]`,
       observation: null,
+      action: null as VoiceAction,
+    };
+  }
+
+  const navAction = detectNavigationAction(utterance);
+  if (navAction?.type === "open_route" && navAction.target) {
+    const labelMap: Record<string, { hi: string; en: string; ev: string }> = {
+      "/hospital": { hi: "अस्पताल ER व्यू खुल रहा है।", en: "Opening Hospital ER view.", ev: "[NAV · HOSPITAL]" },
+      "/family": { hi: "परिवार खोज व्यू खुल रहा है।", en: "Opening Family reunification view.", ev: "[REUNIFY · FAMILY]" },
+      "/field": { hi: "फ़ील्ड कैप्चर व्यू खुल रहा है।", en: "Opening Field capture view.", ev: "[VOICE · FIELD]" },
+      "/tag": { hi: "टैग और QR व्यू खुल रहा है।", en: "Opening Tags & QR view.", ev: "[QR · TAGS]" },
+    };
+    const meta = labelMap[navAction.target] ?? { hi: "व्यू खुल रहा है।", en: "Opening requested view.", ev: "[NAV]" };
+    return {
+      intent: "answer",
+      replyHi: meta.hi,
+      replyEn: meta.en,
+      evidence: meta.ev,
+      observation: null,
+      action: navAction,
     };
   }
 
@@ -81,6 +176,7 @@ function deterministicFallback(utterance: string, body: AskBody) {
         replyEn: "No open trauma hospital with beds is available right now. Escalate to District Control.",
         evidence: `[HOSPITALS · 0_OPEN]`,
         observation: null,
+        action: null as VoiceAction,
       };
     }
     return {
@@ -89,6 +185,7 @@ function deterministicFallback(utterance: string, body: AskBody) {
       replyEn: `${best.shortName} is the fastest open option — ${best.effectiveEta} min away with ${best.traumaBeds} open bed${best.traumaBeds === 1 ? "" : "s"}.`,
       evidence: `[HOSPITALS · ${openHosps.length}_OPEN]`,
       observation: null,
+      action: null as VoiceAction,
     };
   }
 
@@ -99,6 +196,7 @@ function deterministicFallback(utterance: string, body: AskBody) {
       replyEn: "Created a new rescue tag and pinned it on the Kanpur map.",
       evidence: `[NEW_TAG_CREATED]`,
       observation: null,
+      action: { type: "new_person" } as VoiceAction,
     };
   }
 
@@ -117,6 +215,7 @@ function deterministicFallback(utterance: string, body: AskBody) {
         replyEn: `Yes. ${c.arrivedHospital ?? "Hospital"} confirmed arrival of ${c.tagId ?? "tag"} via QR at ${c.arrivedAt ?? "now"}.`,
         evidence: `[QR_VERIFIED]`,
         observation: null,
+        action: null as VoiceAction,
       };
     }
     return {
@@ -125,6 +224,7 @@ function deterministicFallback(utterance: string, body: AskBody) {
       replyEn: `Not yet. ${c.tagId ?? "Case"} is ${c.assignedHospital ? `assigned to ${c.assignedHospital}` : "at scene"}. QR confirmation is still pending.`,
       evidence: `[STATUS · ${c.status ?? "CAPTURED"}]`,
       observation: null,
+      action: null as VoiceAction,
     };
   }
 
@@ -134,6 +234,7 @@ function deterministicFallback(utterance: string, body: AskBody) {
     replyEn: `Tag ${c.tagId ?? "SJ-042"} (${c.triage ?? "needs triage"}) — ${best ? `${best.shortName} is ${best.effectiveEta}m away` : "awaiting hospital"}. Total active tags: ${body.allTags?.length ?? 1}.`,
     evidence: `[CONTEXT · ${c.tagId ?? "SJ-042"}]`,
     observation: null,
+    action: null as VoiceAction,
   };
 }
 
@@ -162,6 +263,7 @@ export async function POST(req: NextRequest) {
       replyEn: `Critical danger sign logged. Escalated to Alert v${nextV} — fresh ER acknowledgement requested.`,
       evidence: `[ALERT_V${nextV} · SAFETY_GUARD]`,
       observation: null,
+      action: null,
     });
   }
 
@@ -187,7 +289,7 @@ Choose ONE intent:
 - "status_check": asking whether patient arrived, current status, tag details, or how many tags
 - "new_person": explicitly asking to add/create a new rescue person/tag
 - "log_observation": explicitly reporting a NEW visible injury, symptom, bleeding, or wound to record
-- "answer": any other question about the scene, person description, or capabilities
+- "answer": any other question about the scene, person description, navigation, or capabilities
 
 Return STRICT JSON:
 {
@@ -195,7 +297,8 @@ Return STRICT JSON:
   "replyHi": "concise natural Hindi reply (max 22 words, Devanagari)",
   "replyEn": "concise natural English reply (max 22 words)",
   "evidence": "short bracket tag e.g. [HOSPITALS · 4_OPEN] or [QR_PENDING]",
-  "observation": null OR { "bodyZone": "head|neck|chest|abdomen|pelvis|left-forearm|right-forearm|left-hand|right-hand|left-shin|right-shin", "label": "short label", "severityFlag": "RED_FLAG|CAUTION|INFO" }
+  "observation": null OR { "bodyZone": "${BODY_ZONE_VALUES.join("|")}", "label": "short label max 80 chars", "severityFlag": "RED_FLAG|CAUTION|INFO" },
+  "action": null OR { "type": "open_route|new_person|focus_hospital", "target": "optional route (/hospital|/family|/field|/tag) or hospital id" }
 }`;
 
   try {
@@ -225,13 +328,36 @@ Return STRICT JSON:
     const replyHi = enforceNonDiagnosticLanguage(sanitizeUserText(String(obj.replyHi || obj.replyEn), 260)).text;
     const evidence = sanitizeUserText(String(obj.evidence || `[GEMINI · ${intent.toUpperCase()}]`), 60);
 
+    let validatedObservation: z.infer<typeof ObservationSchema> | null = null;
+    if (intent === "log_observation" && obj.observation) {
+      const obsParsed = ObservationSchema.safeParse(obj.observation);
+      if (obsParsed.success) {
+        const cleanLabel = enforceNonDiagnosticLanguage(
+          sanitizeUserText(obsParsed.data.label, 80)
+        )
+          .text.slice(0, 80)
+          .trim();
+        if (cleanLabel) {
+          validatedObservation = {
+            bodyZone: obsParsed.data.bodyZone,
+            label: cleanLabel,
+            severityFlag: obsParsed.data.severityFlag,
+          };
+        }
+      }
+    }
+
+    const action =
+      sanitizeAction(obj.action, intent, body.hospitals) ?? detectNavigationAction(utterance);
+
     return secureJson({
       engine: model,
       intent,
       replyHi,
       replyEn,
       evidence,
-      observation: intent === "log_observation" && obj.observation && typeof obj.observation === "object" ? obj.observation : null,
+      observation: validatedObservation,
+      action,
     });
   } catch {
     return secureJson({ engine: "deterministic", ...deterministicFallback(utterance, body) });

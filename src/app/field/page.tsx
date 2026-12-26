@@ -14,6 +14,7 @@ import {
   UserRound,
   Stethoscope,
   Sparkles,
+  AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +27,7 @@ import {
 import { MediaWorkspace } from "@/components/media-workspace";
 import { OpsMap } from "@/components/ops-map";
 import { VoiceBar } from "@/components/voice-bar";
+import { ProvenanceBadge } from "@/components/status-badges";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
 import {
   BODY_ZONES,
@@ -33,9 +35,28 @@ import {
   type TriageLevel,
   type IdTrait,
   type PersonProfile,
+  type RescueCase,
 } from "@/lib/sanjay-types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+
+const AVPU_OPTIONS: { value: RescueCase["consciousness"]; label: string }[] = [
+  { value: "Alert", label: "Alert" },
+  { value: "Verbal", label: "Voice" },
+  { value: "Pain", label: "Pain" },
+  { value: "Unresponsive", label: "Unresponsive" },
+];
+
+const RESP_OPTIONS: NonNullable<RescueCase["respirations"]>[] = [
+  "Normal",
+  "Fast (>30)",
+  "Absent",
+];
+
+const PULSE_OPTIONS: NonNullable<RescueCase["perfusion"]>[] = [
+  "Strong",
+  "Weak / Delayed",
+];
 
 export default function SpatialFieldStudio() {
   const {
@@ -44,6 +65,9 @@ export default function SpatialFieldStudio() {
     darkMode,
     updateLocation,
     setTriage,
+    acceptSuggestedTriage,
+    setAgeGroup,
+    setVitals,
     setConsciousness,
     verifyObservation,
     addObservation,
@@ -69,6 +93,14 @@ export default function SpatialFieldStudio() {
   const targetHospital = hospitals.find(
     (h) => h.id === (activeCase.assignedHospitalId || activeCase.recommendedHospitalId)
   );
+
+  const ageGroup = activeCase.ageGroup ?? "adult";
+  const suggested = activeCase.suggestedTriage ?? null;
+  const lowGps = activeCase.location.accuracyM > 50;
+  const hasRedFlags = activeCase.clinicalObservations.some(
+    (o) => o.severityFlag === "RED_FLAG"
+  );
+  const canAlertHospital = activeCase.triage !== null;
 
   const zoneObs = activeCase.clinicalObservations.filter(
     (o) => !selectedZone || o.bodyZone === selectedZone
@@ -109,6 +141,24 @@ export default function SpatialFieldStudio() {
     );
   };
 
+  const handleTriageSelect = (lvl: Exclude<TriageLevel, null>) => {
+    if (lvl === "BLACK" && activeCase.triage !== "BLACK") {
+      setBlackConfirmOpen(true);
+      return;
+    }
+    if (
+      activeCase.triage === "RED" &&
+      (lvl === "AMBER" || lvl === "GREEN") &&
+      (hasRedFlags || activeCase.requiresFreshAck)
+    ) {
+      const confirmed = window.confirm(
+        "Downgrade RED patient with active danger flags?"
+      );
+      if (!confirmed) return;
+    }
+    setTriage(lvl);
+  };
+
   const handleAddEntry = () => {
     const zone = selectedZone ?? "head";
     if (!newLabel.trim()) return;
@@ -120,8 +170,8 @@ export default function SpatialFieldStudio() {
           zone === "head" || newLabel.toLowerCase().includes("bleed")
             ? "RED_FLAG"
             : "CAUTION",
-        notes: "Added by responder.",
-        source: "VOICE_RESPONDER",
+        notes: "Added manually by responder.",
+        source: "MANUAL_RESPONDER",
         verified: true,
         verifiedBy: "Responder-1",
       });
@@ -132,7 +182,7 @@ export default function SpatialFieldStudio() {
         description: newLabel.trim(),
         color: "Observed",
         conditionNote: muddyFlag ? "Muddy / obscured" : undefined,
-        source: "VOICE_RESPONDER",
+        source: "MANUAL_RESPONDER",
         verified: true,
       });
       setVaultOpen(true);
@@ -165,6 +215,9 @@ export default function SpatialFieldStudio() {
     applyVisionCapture(payload);
   };
 
+  const suggestedLabel =
+    suggested?.level === "AMBER" ? "YELLOW" : suggested?.level ?? "";
+
   return (
     <div className="flex-1 w-full">
       <div className="w-full max-w-[1320px] mx-auto px-4 lg:px-8 pt-5 pb-44 sm:pb-8 flex flex-col gap-6">
@@ -178,7 +231,7 @@ export default function SpatialFieldStudio() {
               aria-label="Switch active person tag"
               value={activeCase.tagId}
               onChange={(e) => selectCase(e.target.value)}
-              className="h-8 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-2.5 text-xs font-mono-nums text-[var(--text-secondary)] cursor-pointer"
+              className="h-9 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-2.5 text-xs font-mono-nums text-[var(--text-secondary)] cursor-pointer"
             >
               {cases.map((c) => (
                 <option key={c.tagId} value={c.tagId}>
@@ -189,7 +242,7 @@ export default function SpatialFieldStudio() {
             <Button
               variant="outline"
               size="sm"
-              className="h-8 rounded-full px-3 text-xs font-semibold border-[var(--accent-ops-fill)]/50 text-[var(--accent-ops)]"
+              className="h-9 rounded-full px-3 text-xs font-semibold border-[var(--accent-ops-fill)]/50 text-[var(--accent-ops)]"
               onClick={() => createNewCase()}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -215,7 +268,7 @@ export default function SpatialFieldStudio() {
                 ? "GREEN · Minor"
                 : activeCase.triage === "BLACK"
                 ? "BLACK · Expectant"
-                : "Auto-tagging ready"}
+                : "Needs triage"}
             </span>
           </div>
 
@@ -230,14 +283,27 @@ export default function SpatialFieldStudio() {
               <DialogTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer max-w-full"
+                  className="inline-flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer max-w-full"
                 >
-                  <MapPin className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+                  <MapPin
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0",
+                      lowGps ? "text-[var(--triage-amber)]" : "text-[var(--text-muted)]"
+                    )}
+                  />
                   <span className="truncate max-w-[180px] sm:max-w-[240px]">
                     {activeCase.location.landmark}
                   </span>
-                  <span className="font-mono-nums text-[11px] text-[var(--text-muted)] shrink-0">
+                  <span
+                    className={cn(
+                      "font-mono-nums text-[11px] shrink-0",
+                      lowGps
+                        ? "text-[var(--triage-amber)] font-semibold"
+                        : "text-[var(--text-muted)]"
+                    )}
+                  >
                     ±{Math.round(activeCase.location.accuracyM)}m
+                    {lowGps ? " · Low GPS — tap to pin" : ""}
                   </span>
                 </button>
               </DialogTrigger>
@@ -290,18 +356,38 @@ export default function SpatialFieldStudio() {
               </DialogContent>
             </Dialog>
 
-            <Button
-              size="sm"
-              onClick={() => sendPreAlert()}
-              className="rounded-lg h-9 px-4 bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-88 font-semibold"
-            >
-              <Send className="h-3.5 w-3.5" />
-              {targetHospital
-                ? targetHospital.trafficStatus === "BLOCKED"
-                  ? `Alert ${targetHospital.shortName} · Blocked`
-                  : `Alert ${targetHospital.shortName} · ${effectiveEta(targetHospital)}m`
-                : "Alert Hospital"}
-            </Button>
+            <div className="flex items-center gap-2">
+              {!canAlertHospital && (
+                <span className="text-[11px] font-medium text-[var(--triage-amber)] whitespace-nowrap">
+                  Pick triage first
+                </span>
+              )}
+              <Button
+                size="sm"
+                disabled={!canAlertHospital}
+                title={canAlertHospital ? undefined : "Pick triage first"}
+                aria-describedby={!canAlertHospital ? "triage-prereq-hint" : undefined}
+                onClick={() => sendPreAlert()}
+                className={cn(
+                  "rounded-lg h-9 px-4 font-semibold",
+                  canAlertHospital
+                    ? "bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-88"
+                    : "border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-muted)] opacity-70"
+                )}
+              >
+                <Send className="h-3.5 w-3.5" />
+                {targetHospital
+                  ? targetHospital.trafficStatus === "BLOCKED"
+                    ? `Alert ${targetHospital.shortName} · Blocked`
+                    : `Alert ${targetHospital.shortName} · ${effectiveEta(targetHospital)}m`
+                  : "Alert Hospital"}
+              </Button>
+              {!canAlertHospital && (
+                <span id="triage-prereq-hint" className="sr-only">
+                  Select a triage priority in Step 2 before alerting a hospital.
+                </span>
+              )}
+            </div>
           </div>
         </header>
 
@@ -320,7 +406,7 @@ export default function SpatialFieldStudio() {
             />
           </section>
 
-          {/* Right Stage: 1. AUTO PERSON ID -> 2. INJURIES -> 3. DISPATCH */}
+          {/* Right Stage: 1. AUTO PERSON ID -> 2. INJURIES -> 3. QUICK VITALS & NOTE */}
           <section className="lg:col-span-7 flex flex-col gap-6">
             {/* STEP 1 — AUTO-GENERATED PERSON ID SNAPSHOT */}
             <div className="surface-panel rounded-2xl p-5 space-y-3">
@@ -329,10 +415,38 @@ export default function SpatialFieldStudio() {
                   <UserRound className="h-4 w-4" strokeWidth={1.75} />
                   1 · Auto Person ID ({activeCase.tagId})
                 </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-mono-nums text-[var(--text-muted)]">
-                  <Sparkles className="h-3 w-3" />
-                  Auto-tagged · no name assumed
-                </span>
+
+                {/* Adult / Child (JumpSTART) Toggle */}
+                <div
+                  className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-[11px]"
+                  role="group"
+                  aria-label="Patient age group for triage protocol"
+                >
+                  {(
+                    [
+                      { value: "adult", label: "Adult" },
+                      { value: "child", label: "Child · JumpSTART" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = ageGroup === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setAgeGroup(opt.value)}
+                        className={cn(
+                          "min-h-[34px] sm:min-h-[28px] px-2.5 rounded-[6px] font-medium transition-colors cursor-pointer whitespace-nowrap",
+                          active
+                            ? "bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] font-semibold shadow-sm"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <p className="text-base sm:text-lg font-semibold leading-snug text-[var(--text-primary)]">
@@ -340,7 +454,7 @@ export default function SpatialFieldStudio() {
               </p>
 
               {activeCase.personProfile && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
                   {activeCase.personProfile.complexion && (
                     <div>
                       <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
@@ -363,6 +477,14 @@ export default function SpatialFieldStudio() {
                         Hair
                       </span>
                       <span className="font-medium">{activeCase.personProfile.hair}</span>
+                    </div>
+                  )}
+                  {activeCase.personProfile.apparentBuild && (
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Apparent Build
+                      </span>
+                      <span className="font-medium">{activeCase.personProfile.apparentBuild}</span>
                     </div>
                   )}
                 </div>
@@ -430,7 +552,9 @@ export default function SpatialFieldStudio() {
                               {t.conditionNote ? ` · ${t.conditionNote}` : ""}
                             </span>
                           </span>
-                          <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-300 shrink-0">Locate</span>
+                          <span className="text-[11px] font-medium text-[var(--accent-ops)] shrink-0">
+                            Locate
+                          </span>
                         </button>
                       ))}
                     </motion.div>
@@ -439,7 +563,49 @@ export default function SpatialFieldStudio() {
               </div>
             </div>
 
-            {/* STEP 2 — AUTO-LOGGED INJURIES (Zero forced 7-button confirmation wall!) */}
+            {/* AI Triage Suggestion Banner — never hide AI suggestion */}
+            {suggested && (
+              <div
+                role="region"
+                aria-label="AI triage suggestion"
+                className={cn(
+                  "rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3",
+                  suggested.level === "RED"
+                    ? "bg-[var(--triage-red-soft)] border-[var(--triage-red-border)]"
+                    : suggested.level === "AMBER"
+                    ? "bg-[var(--triage-amber-soft)] border-[var(--triage-amber-border)]"
+                    : "bg-[var(--triage-green-soft)] border-[var(--triage-green-border)]"
+                )}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>AI suggests {suggestedLabel} — Accept?</span>
+                  </div>
+                  {suggested.reason && (
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {suggested.reason}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  variant={
+                    suggested.level === "RED"
+                      ? "danger"
+                      : suggested.level === "AMBER"
+                      ? "amber"
+                      : "confirm"
+                  }
+                  onClick={() => acceptSuggestedTriage?.()}
+                  className="min-h-[38px] sm:min-h-[34px] rounded-lg px-3.5 font-semibold shrink-0"
+                >
+                  Accept {suggestedLabel}
+                </Button>
+              </div>
+            )}
+
+            {/* STEP 2 — DETECTED INJURIES & TRIAGE */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--triage-red)]">
@@ -464,24 +630,19 @@ export default function SpatialFieldStudio() {
                         <button
                           key={lvl}
                           type="button"
-                          onClick={() => {
-                            if (lvl === "BLACK" && activeCase.triage !== "BLACK") {
-                              setBlackConfirmOpen(true);
-                              return;
-                            }
-                            setTriage(lvl);
-                          }}
+                          aria-pressed={active}
+                          onClick={() => handleTriageSelect(lvl)}
                           className={cn(
-                            "h-7 px-2.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer",
+                            "min-h-[40px] sm:min-h-[34px] px-3 rounded-full text-xs font-semibold border transition-colors cursor-pointer",
                             active
                               ? lvl === "RED"
-                                ? "bg-[#dc2626] text-white border-transparent"
+                                ? "bg-[#b91c1c] text-white border-transparent"
                                 : lvl === "AMBER"
-                                ? "bg-[#d97706] text-white border-transparent"
+                                ? "bg-[#f59e0b] text-[#0b0e14] border-transparent"
                                 : lvl === "GREEN"
-                                ? "bg-[#059669] text-white border-transparent"
+                                ? "bg-[#047857] text-white border-transparent"
                                 : "bg-[#18181b] text-white border-white/25"
-                              : "border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                           )}
                         >
                           {lvl === "AMBER" ? "Yellow" : lvl[0] + lvl.slice(1).toLowerCase()}
@@ -495,86 +656,181 @@ export default function SpatialFieldStudio() {
               <div className="divide-y divide-[var(--border-hairline)] border-t border-b border-[var(--border-hairline)]">
                 {zoneObs.length === 0 ? (
                   <p className="py-5 text-xs text-[var(--text-muted)]">
-                    No injuries detected yet — upload/snap a photo or speak a note below.
+                    No injuries detected yet — upload/snap a photo, tap a sample card, or add a note below.
                   </p>
                 ) : (
-                  zoneObs.map((obs) => (
-                    <div
-                      key={obs.id}
-                      onClick={() =>
-                        setSelectedZone((prev) => (prev === obs.bodyZone ? null : obs.bodyZone))
-                      }
-                      className="py-3 flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--bg-subtle)]/60 -mx-2 px-2 rounded-lg transition-colors"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={cn(
-                              "h-2 w-2 rounded-full shrink-0",
-                              obs.severityFlag === "RED_FLAG" ? "bg-[#ef4444]" : "bg-[#f59e0b]"
-                            )}
-                          />
-                          <span className="text-sm font-semibold break-words [overflow-wrap:anywhere]">{obs.label}</span>
-                        </div>
-                        <p className="text-xs text-[var(--text-secondary)] pl-4 break-words [overflow-wrap:anywhere]">{obs.notes}</p>
-                        <div className="text-[11px] font-mono-nums text-[var(--text-muted)] pl-4">
-                          {BODY_ZONES.find((z) => z.id === obs.bodyZone)?.label} ·{" "}
-                          {obs.verified ? "Medic checked" : "Auto-logged"}
-                        </div>
-                      </div>
-
-                      <div onClick={(e) => e.stopPropagation()} className="shrink-0">
-                        {obs.verified ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--triage-green)]">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Checked
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => verifyObservation(obs.id)}
-                            className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] underline-offset-2 hover:underline cursor-pointer"
-                          >
-                            Mark checked
-                          </button>
+                  zoneObs.map((obs) => {
+                    const isUnverifiedAi = obs.source === "AI_VISION" && !obs.verified;
+                    const isVerifiedMedic = obs.verified || obs.source === "MEDIC_CONFIRMED";
+                    const isSelected = selectedZone === obs.bodyZone;
+                    return (
+                      <div
+                        key={obs.id}
+                        className={cn(
+                          "py-3 flex items-start justify-between gap-3 rounded-r-lg transition-colors pl-3 pr-2 my-0.5",
+                          isUnverifiedAi
+                            ? "border-l-2 border-dashed border-[var(--triage-amber)] bg-[var(--triage-amber-soft)]/30"
+                            : isVerifiedMedic
+                            ? "border-l-2 border-solid border-[var(--triage-green)]"
+                            : "border-l-2 border-solid border-[var(--accent-ops-fill)]",
+                          isSelected && "bg-[var(--bg-subtle)]/70"
                         )}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() =>
+                            setSelectedZone((prev) => (prev === obs.bodyZone ? null : obs.bodyZone))
+                          }
+                          className="flex-1 min-w-0 text-left space-y-1 cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-[var(--accent-ops-fill)]"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={cn(
+                                "h-2 w-2 rounded-full shrink-0",
+                                obs.severityFlag === "RED_FLAG"
+                                  ? "bg-[#b91c1c]"
+                                  : obs.severityFlag === "CAUTION"
+                                  ? "bg-[#d97706]"
+                                  : "bg-[#0369a1]"
+                              )}
+                            />
+                            <span className="text-sm font-semibold break-words [overflow-wrap:anywhere]">
+                              {obs.label}
+                            </span>
+                            <ProvenanceBadge source={obs.source} verified={obs.verified} />
+                          </div>
+                          <p className="text-xs text-[var(--text-secondary)] pl-4 break-words [overflow-wrap:anywhere]">
+                            {obs.notes}
+                          </p>
+                          <div className="text-[11px] font-mono-nums text-[var(--text-muted)] pl-4">
+                            {BODY_ZONES.find((z) => z.id === obs.bodyZone)?.label} ·{" "}
+                            {obs.verified ? obs.verifiedBy || "Medic checked" : "Draft — review"}
+                          </div>
+                        </button>
+
+                        <div className="shrink-0 pt-0.5">
+                          {obs.verified ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--triage-green)]">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Checked
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => verifyObservation(obs.id)}
+                              className="min-h-[34px] px-2 rounded-md text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] underline-offset-2 hover:underline cursor-pointer"
+                            >
+                              Mark checked
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
-              {/* Compact AVPU Row */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
-                <span className="text-[11px] uppercase tracking-wider text-[var(--text-muted)] mr-1">
-                  AVPU:
-                </span>
-                {(["Alert", "Verbal", "Pain", "Brief LOC", "Unresponsive"] as const).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setConsciousness(c)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-lg transition-colors cursor-pointer",
-                      activeCase.consciousness === c
-                        ? "bg-[var(--bg-subtle-hover)] text-[var(--text-primary)] font-semibold"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    )}
-                  >
-                    {c}
-                  </button>
-                ))}
+              {/* Compact AVPU + Resp + Pulse Rapid Assessment Grid */}
+              <div className="space-y-2.5 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="w-12 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    AVPU
+                  </span>
+                  {AVPU_OPTIONS.map((opt) => {
+                    const active = activeCase.consciousness === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setConsciousness(opt.value)}
+                        className={cn(
+                          "min-h-[40px] sm:min-h-[34px] px-3 rounded-lg border text-xs transition-colors cursor-pointer",
+                          active
+                            ? "bg-[var(--bg-subtle-hover)] border-[var(--border-strong)] text-[var(--text-primary)] font-semibold"
+                            : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                  {activeCase.consciousness === "Brief LOC" && (
+                    <span className="ml-1 rounded-full bg-[var(--triage-amber-soft)] border border-[var(--triage-amber-border)] px-2 py-0.5 text-[11px] font-medium text-[var(--triage-amber)]">
+                      Prior: Brief LOC
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="w-12 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Resp
+                    </span>
+                    {RESP_OPTIONS.map((r) => {
+                      const active = activeCase.respirations === r;
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setVitals({ respirations: r })}
+                          className={cn(
+                            "min-h-[38px] sm:min-h-[34px] px-2.5 rounded-lg border text-xs transition-colors cursor-pointer whitespace-nowrap",
+                            active
+                              ? r === "Absent"
+                                ? "bg-[var(--triage-red-soft)] border-[var(--triage-red-border)] text-[var(--triage-red)] font-semibold"
+                                : r === "Fast (>30)"
+                                ? "bg-[var(--triage-amber-soft)] border-[var(--triage-amber-border)] text-[var(--triage-amber)] font-semibold"
+                                : "bg-[var(--triage-green-soft)] border-[var(--triage-green-border)] text-[var(--triage-green)] font-semibold"
+                              : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          )}
+                        >
+                          {r}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="w-12 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Pulse
+                    </span>
+                    {PULSE_OPTIONS.map((p) => {
+                      const active = activeCase.perfusion === p;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setVitals({ perfusion: p })}
+                          className={cn(
+                            "min-h-[38px] sm:min-h-[34px] px-2.5 rounded-lg border text-xs transition-colors cursor-pointer whitespace-nowrap",
+                            active
+                              ? p === "Weak / Delayed"
+                                ? "bg-[var(--triage-amber-soft)] border-[var(--triage-amber-border)] text-[var(--triage-amber)] font-semibold"
+                                : "bg-[var(--triage-green-soft)] border-[var(--triage-green-border)] text-[var(--triage-green)] font-semibold"
+                              : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          )}
+                        >
+                          {p}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
-            {/* Quiet Quick-Add Note */}
+            {/* Quiet Quick-Add Note (tagged MANUAL_RESPONDER) */}
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <div className="inline-flex text-xs gap-1">
                 <button
                   type="button"
                   onClick={() => setNewPlane("clinical")}
                   className={cn(
-                    "px-2.5 py-1.5 rounded-lg cursor-pointer",
+                    "min-h-[36px] px-2.5 py-1.5 rounded-lg cursor-pointer",
                     newPlane === "clinical"
                       ? "bg-[var(--bg-subtle-hover)] text-[var(--text-primary)] font-semibold"
                       : "text-[var(--text-muted)]"
@@ -586,7 +842,7 @@ export default function SpatialFieldStudio() {
                   type="button"
                   onClick={() => setNewPlane("id")}
                   className={cn(
-                    "px-2.5 py-1.5 rounded-lg cursor-pointer",
+                    "min-h-[36px] px-2.5 py-1.5 rounded-lg cursor-pointer",
                     newPlane === "id"
                       ? "bg-[var(--bg-subtle-hover)] text-[var(--text-primary)] font-semibold"
                       : "text-[var(--text-muted)]"
@@ -655,10 +911,20 @@ export default function SpatialFieldStudio() {
 
       <Dialog open={blackConfirmOpen} onOpenChange={setBlackConfirmOpen}>
         <DialogContent className="max-w-sm rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] shadow-2xl">
-          <DialogTitle>Confirm START BLACK</DialogTitle>
+          <DialogTitle>
+            {ageGroup === "child" ? "Confirm JumpSTART BLACK" : "Confirm START BLACK"}
+          </DialogTitle>
           <DialogDescription>
             Mark patient Expectant / Deceased only after airway repositioning confirms no breathing.
           </DialogDescription>
+          {ageGroup === "child" && (
+            <div className="rounded-lg border border-[var(--triage-amber-border)] bg-[var(--triage-amber-soft)] p-3 text-xs text-[var(--text-primary)] flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 text-[var(--triage-amber)] shrink-0 mt-0.5" />
+              <span>
+                <strong>JumpSTART paediatric rule:</strong> If a child is apneic with a palpable pulse, deliver <strong>5 rescue breaths</strong> before assigning BLACK (Expectant).
+              </span>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-3">
             <Button variant="outline" size="sm" onClick={() => setBlackConfirmOpen(false)}>
               Cancel

@@ -23,22 +23,84 @@ const SYNONYM_GROUPS: string[][] = [
   ["female", "woman", "girl", "महिला", "लड़की", "बहन", "माँ"],
 ];
 
+const ASCII_STOPWORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "has",
+  "was",
+  "are",
+  "his",
+  "her",
+]);
+
+function isAsciiToken(token: string): boolean {
+  return /^[a-z0-9]+$/i.test(token);
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function tokenMatchesText(text: string, token: string): boolean {
+  const clean = token.trim();
+  if (!clean) return false;
+  if (isAsciiToken(clean)) {
+    if (clean.length < 3 || ASCII_STOPWORDS.has(clean.toLowerCase())) return false;
+    return new RegExp(`\\b${escapeRegExp(clean)}\\b`, "i").test(text);
+  }
+  // Devanagari / Unicode script token
+  if (clean.length < 2) return false;
+  return text.toLowerCase().includes(clean.toLowerCase());
+}
+
 function expandQueryTokens(q: string): string[] {
   const lower = q.toLowerCase();
-  const base = lower.split(/[\s,;।.]+/).filter((w) => w.length >= 2);
+  const base = lower
+    .split(/[\s,;।.]+/)
+    .filter((w) =>
+      isAsciiToken(w)
+        ? w.length >= 3 && !ASCII_STOPWORDS.has(w)
+        : w.length >= 2
+    );
   const out = new Set<string>(base);
   for (const grp of SYNONYM_GROUPS) {
-    if (grp.some((syn) => lower.includes(syn))) {
-      grp.forEach((syn) => out.add(syn));
+    if (grp.some((syn) => tokenMatchesText(lower, syn))) {
+      grp.forEach((syn) => {
+        if (isAsciiToken(syn) ? syn.length >= 3 && !ASCII_STOPWORDS.has(syn) : syn.length >= 2) {
+          out.add(syn);
+        }
+      });
     }
   }
   return Array.from(out);
 }
 
+function maskContact(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "••••";
+  if (trimmed.includes("@")) {
+    const [local, domain] = trimmed.split("@");
+    if (!domain) return "••••";
+    return `${local.slice(0, 2)}••••@${domain}`;
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length >= 6) {
+    return `${digits.slice(0, 2)}••••${digits.slice(-4)}`;
+  }
+  if (trimmed.length >= 4) {
+    return `${trimmed.slice(0, 1)}••••${trimmed.slice(-1)}`;
+  }
+  return "••••";
+}
+
 const DURABLE_CATEGORIES = new Set(["tattoo", "scar", "birthmark", "watch", "jewelry"]);
 
+type MatchTier = "strong" | "partial" | "clothing";
+
 export default function FamilyReunificationPage() {
-  const { cases, hospitals, familyInquiries, submitFamilyInquiry } = useSanjay();
+  const { cases, familyInquiries, submitFamilyInquiry, logIdVaultAccess } = useSanjay();
 
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);
@@ -52,35 +114,61 @@ export default function FamilyReunificationPage() {
     const trimmed = query.trim();
     if (!trimmed) return [];
     const tokens = expandQueryTokens(trimmed);
+    if (tokens.length === 0) return [];
+    const tierWeight: Record<MatchTier, number> = { strong: 3, partial: 2, clothing: 1 };
     return cases
       .map((c) => {
         const traitHits = c.idTraits.filter((t) => {
-          const hay = `${t.category} ${t.description} ${t.color} ${t.conditionNote ?? ""}`.toLowerCase();
-          return tokens.some((tok) => hay.includes(tok));
+          const hay = `${t.category} ${t.description} ${t.color} ${t.conditionNote ?? ""}`;
+          return tokens.some((tok) => tokenMatchesText(hay, tok));
         });
-        const profileHay = `${c.personProfile?.summaryLine ?? ""} ${c.personProfile?.clothing ?? ""} ${c.personProfile?.complexion ?? ""} ${c.personProfile?.hair ?? ""} ${c.personProfile?.durableMarks ?? ""}`.toLowerCase();
-        const profileHitCount = tokens.filter((tok) => profileHay.includes(tok)).length;
+        const nonClothingProfileHay = `${c.personProfile?.summaryLine ?? ""} ${c.personProfile?.complexion ?? ""} ${c.personProfile?.hair ?? ""} ${c.personProfile?.durableMarks ?? ""}`;
+        const clothingProfileHay = `${c.personProfile?.clothing ?? ""}`;
+        const nonClothingProfileHits = tokens.filter((tok) =>
+          tokenMatchesText(nonClothingProfileHay, tok)
+        ).length;
+        const clothingProfileHits = tokens.filter((tok) =>
+          tokenMatchesText(clothingProfileHay, tok)
+        ).length;
+        const profileHitCount = nonClothingProfileHits + clothingProfileHits;
         const durableCount = traitHits.filter((t) => DURABLE_CATEGORIES.has(t.category)).length;
-        const score = Math.min(95, durableCount * 30 + traitHits.length * 14 + profileHitCount * 10);
-        const hosp = hospitals.find((h) => h.id === (c.assignedHospitalId || c.recommendedHospitalId));
+        const rawRank = durableCount * 10 + traitHits.length * 3 + profileHitCount;
+        const onlyClothingTraits =
+          traitHits.length > 0 && traitHits.every((t) => t.category === "clothing");
+        const onlyClothingProfile =
+          traitHits.length === 0 && clothingProfileHits > 0 && nonClothingProfileHits === 0;
+        const tier: MatchTier =
+          durableCount > 0
+            ? "strong"
+            : onlyClothingTraits || onlyClothingProfile
+            ? "clothing"
+            : "partial";
+
         return {
           rescueCase: c,
           traitHits,
           durableCount,
-          score,
-          hospitalName: c.arrivedHospital ?? hosp?.name ?? "Kanpur Coordination Desk",
+          tier,
+          rankScore: tierWeight[tier] * 100 + rawRank,
+          hasHit: rawRank > 0,
         };
       })
-      .filter((m) => m.score > 0)
-      .sort((a, b) => b.score - a.score);
-  }, [cases, hospitals, query]);
+      .filter((m) => m.hasHit)
+      .sort((a, b) => b.rankScore - a.rankScore);
+  }, [cases, query]);
 
-  const handleSearch = (e?: React.FormEvent) => {
+  const handleSearch = (e?: React.FormEvent, overrideQuery?: string) => {
     e?.preventDefault();
-    if (!query.trim()) {
+    const activeQ = (overrideQuery ?? query).trim();
+    if (!activeQ) {
       toast.info("Enter clothing, watch, tattoo, or appearance details");
       return;
     }
+    logIdVaultAccess(
+      "FAMILY_PORTAL",
+      "Public Help Desk Search",
+      `Public clue search: "${activeQ.slice(0, 48)}"`
+    );
     setSearched(true);
   };
 
@@ -105,7 +193,7 @@ export default function FamilyReunificationPage() {
   const isHi = lang === "hi-IN";
 
   return (
-    <div className="flex-1 w-full">
+    <div lang={isHi ? "hi" : "en"} className="flex-1 w-full">
       <div className="w-full max-w-4xl mx-auto px-4 lg:px-8 pt-6 pb-28 sm:pb-16 space-y-8">
         {/* Compassionate Header */}
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
@@ -173,7 +261,7 @@ export default function FamilyReunificationPage() {
                 type="button"
                 onClick={() => {
                   setQuery(sample);
-                  setSearched(true);
+                  handleSearch(undefined, sample);
                 }}
                 className="rounded-full px-3 py-1 bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
@@ -209,19 +297,22 @@ export default function FamilyReunificationPage() {
               </div>
             ) : (
               <div className="space-y-3">
-                {rankedMatches.map(({ rescueCase: c, traitHits, durableCount, score, hospitalName }) => {
-                  const statusLabel =
-                    c.status === "ARRIVED_QR_VERIFIED"
+                {rankedMatches.map(({ rescueCase: c, traitHits, tier }) => {
+                  const tierLabel =
+                    tier === "strong"
                       ? isHi
-                        ? `अस्पताल में पुष्टि हुई (${hospitalName})`
-                        : `Confirmed at ${hospitalName}`
-                      : c.assignedHospitalId
+                        ? "मजबूत स्थायी निशान संकेत"
+                        : "Strong durable-mark lead"
+                      : tier === "partial"
                       ? isHi
-                        ? `${hospitalName} की ओर रवाना`
-                        : `Assigned to ${hospitalName}`
+                        ? "आंशिक संकेत — प्रत्यक्ष सत्यापन आवश्यक"
+                        : "Partial lead — verify in person"
                       : isHi
-                      ? "घटनास्थल पर सहायता जारी"
-                      : "At rescue site (pending hospital handoff)";
+                      ? "केवल कपड़ों का संकेत — अकेले पहचान नहीं"
+                      : "Clothing clue only — never standalone ID";
+                  const coarseStatus = isHi
+                    ? "कानपुर में सक्रिय रिकॉर्ड — हेल्प डेस्क सत्यापन का अनुरोध करें"
+                    : "Active record in Kanpur — request Help Desk verification";
                   return (
                     <div
                       key={c.tagId}
@@ -233,18 +324,18 @@ export default function FamilyReunificationPage() {
                           <span
                             className={cn(
                               "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                              durableCount > 0
+                              tier === "strong"
                                 ? "bg-[var(--triage-green-soft)] text-[var(--triage-green)]"
+                                : tier === "partial"
+                                ? "bg-[var(--accent-ops-soft)] text-[var(--accent-ops)]"
                                 : "bg-[var(--triage-amber-soft)] text-[var(--triage-amber)]"
                             )}
                           >
-                            {durableCount > 0
-                              ? `${score}% · Durable clue lead`
-                              : `${score}% · Clothing only — verify carefully`}
+                            {tierLabel}
                           </span>
                         </div>
                         <p className="text-xs text-[var(--text-secondary)]">
-                          {statusLabel} · {c.location.landmark}
+                          {coarseStatus}
                         </p>
                         {traitHits.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -272,7 +363,7 @@ export default function FamilyReunificationPage() {
                             Selected
                           </>
                         ) : isHi ? (
-                          "यह रिकॉर्ड चुनें"
+                          "सत्यापन का अनुरोध करें"
                         ) : (
                           "Request Verification"
                         )}
@@ -342,6 +433,9 @@ export default function FamilyReunificationPage() {
                   <div>
                     <span className="font-mono-nums font-bold mr-2">{inq.id}</span>
                     <span className="font-medium">{inq.reporterName}</span>
+                    <span className="font-mono-nums text-[var(--text-muted)] ml-2">
+                      ({maskContact(inq.contact)})
+                    </span>
                     <span className="text-[var(--text-muted)] ml-2">· {inq.query}</span>
                   </div>
                   <div className="font-mono-nums text-[11px] text-[var(--text-muted)]">

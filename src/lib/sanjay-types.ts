@@ -4,6 +4,7 @@ export type ProvenanceSource =
   | "AI_VISION"
   | "VOICE_RESPONDER"
   | "MEDIC_CONFIRMED"
+  | "MANUAL_RESPONDER"
   | "QR_VERIFIED";
 
 export type CaseStatus =
@@ -135,6 +136,7 @@ export interface AgentTrace {
     | "REROUTE"
     | "ALERT_V1"
     | "ALERT_V2"
+    | "VOICE_RETRACTED"
     | "QR_CHECK"
     | "ID_VAULT";
   summary: string;
@@ -156,10 +158,12 @@ export interface LocationState {
 
 export interface OfflineQueueItem {
   id: string;
+  tagId?: string;
   label: string;
   kind?: "observation" | "pre_alert";
   createdAt: string;
   payload: string;
+  synced?: boolean;
 }
 
 export interface FamilyInquiry {
@@ -176,6 +180,10 @@ export interface FamilyInquiry {
 export interface RescueCase {
   tagId: string;
   triage: TriageLevel;
+  suggestedTriage?: { level: Exclude<TriageLevel, null>; reason: string } | null;
+  ageGroup?: "adult" | "child";
+  respirations?: "Normal" | "Fast (>30)" | "Absent";
+  perfusion?: "Strong" | "Weak / Delayed";
   status: CaseStatus;
   alertVersion: number;
   requiresFreshAck: boolean;

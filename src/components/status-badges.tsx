@@ -10,6 +10,7 @@ import {
   Stethoscope,
   QrCode,
   ShieldAlert,
+  PencilLine,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ProvenanceSource, TriageLevel, CaseStatus } from "@/lib/sanjay-types";
@@ -70,8 +71,13 @@ export function ProvenanceBadge({
     },
     VOICE_RESPONDER: {
       icon: Mic,
-      label: "Voice · Responder",
-      variant: "ops",
+      label: verified ? "Voice · Verified" : "Voice · Unverified",
+      variant: verified ? "green" : "amber",
+    },
+    MANUAL_RESPONDER: {
+      icon: PencilLine,
+      label: verified ? "Manual · Checked" : "Manual · Note",
+      variant: verified ? "green" : "ops",
     },
     MEDIC_CONFIRMED: {
       icon: Stethoscope,

@@ -14,9 +14,9 @@ const buttonVariants = cva(
         danger:
           "bg-[var(--triage-red-fill)] text-white hover:opacity-90 border border-transparent",
         confirm:
-          "bg-[var(--triage-green-fill)] text-white hover:opacity-90 border border-transparent",
+          "bg-[#047857] text-white hover:bg-[#065f46] border border-transparent",
         amber:
-          "bg-[var(--triage-amber-fill)] text-white hover:opacity-90 border border-transparent",
+          "bg-[#f59e0b] text-[#0b0e14] hover:bg-[#d97706] border border-transparent",
         outline:
           "border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]",
         ghost:

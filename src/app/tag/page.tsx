@@ -8,12 +8,17 @@ import { useSanjay } from "@/lib/sanjay-store";
 export default function PrintableTagsPage() {
   const { activeCase } = useSanjay();
 
+  const primaryZone = activeCase.clinicalObservations[0]?.bodyZone;
+  const primarySlug = primaryZone
+    ? primaryZone.toUpperCase().replace(/[^A-Z0-9]+/g, "-")
+    : "ASSESSMENT";
+
   const tags = [
     {
       tagId: activeCase.tagId,
       role: "PRIMARY WRIST TAG",
       triage: activeCase.triage ?? "UNASSIGNED",
-      summary: `v${activeCase.alertVersion}|HEAD-TRAUMA`,
+      summary: `v${activeCase.alertVersion}|${primarySlug}`,
       coords: `${activeCase.location.lat.toFixed(4)},${activeCase.location.lng.toFixed(4)}`,
       note: "Hand this physical tag to your teammate for live webcam arrival scan on /hospital.",
     },
@@ -84,9 +89,9 @@ export default function PrintableTagsPage() {
                     <span className="text-[#71717A]">GPS</span>
                     <span className="font-medium">{t.coords}</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex flex-col gap-0.5">
                     <span className="text-[#71717A]">PAYLOAD</span>
-                    <span className="font-medium truncate max-w-[200px]">{payload}</span>
+                    <span className="font-medium break-all leading-snug">{payload}</span>
                   </div>
                 </div>
 

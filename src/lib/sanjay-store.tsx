@@ -20,6 +20,7 @@ import type {
   AgentTrace,
   TrafficStatus,
   FamilyInquiry,
+  BodyZoneId,
 } from "./sanjay-types";
 import { toast } from "sonner";
 import {
@@ -430,6 +431,7 @@ interface PersistedState {
 
 interface SanjayContextValue extends PersistedState {
   activeCase: RescueCase;
+  isOnline: boolean;
   setDarkMode: (dark: boolean) => void;
   setSimulateOffline: (offline: boolean) => void;
   flushOfflineQueue: () => void;
@@ -437,6 +439,12 @@ interface SanjayContextValue extends PersistedState {
   createNewCase: (opts?: { landmark?: string; lat?: number; lng?: number }) => string;
   updateLocation: (loc: Partial<LocationState>) => void;
   setTriage: (triage: TriageLevel) => void;
+  acceptSuggestedTriage: () => void;
+  setAgeGroup: (ageGroup: "adult" | "child") => void;
+  setVitals: (patch: {
+    respirations?: RescueCase["respirations"];
+    perfusion?: RescueCase["perfusion"];
+  }) => void;
   setConsciousness: (c: RescueCase["consciousness"]) => void;
   verifyObservation: (id: string, actor?: string) => void;
   addObservation: (obs: Omit<ClinicalObservation, "id" | "timestamp" | "alertVersion">) => void;
@@ -459,8 +467,10 @@ interface SanjayContextValue extends PersistedState {
   triggerDeterioration: (
     label: string,
     note: string,
-    source?: ClinicalObservation["source"]
+    source?: ClinicalObservation["source"],
+    bodyZone?: BodyZoneId
   ) => void;
+  undoLastDeterioration: () => void;
   hospitalAcknowledgeUpdate: (actor?: string) => void;
   scanQrArrival: (
     scannedTagId: string,
@@ -495,6 +505,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef<PersistedState>(state);
   stateRef.current = state;
   const [hydrated, setHydrated] = useState(false);
+  const [browserOnline, setBrowserOnline] = useState(true);
+  const isOnline = browserOnline && !state.simulateOffline;
   const clientIdRef = useRef<string>(uid("tab"));
   const suppressNextBroadcastRef = useRef<boolean>(false);
   const broadcastRef = useRef<{
@@ -572,7 +584,29 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    const syncNavigatorOnline = () => {
+      if (typeof navigator !== "undefined") {
+        setBrowserOnline(navigator.onLine);
+      }
+    };
+    const handleOnline = () => {
+      setBrowserOnline(true);
+      if (!stateRef.current.simulateOffline) {
+        toast.success("Network connection restored");
+      }
+    };
+    const handleOffline = () => {
+      setBrowserOnline(false);
+      toast.warning("Connection lost — updates will queue locally per patient tag");
+    };
+    syncNavigatorOnline();
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, []);
 
   useEffect(() => {
@@ -598,7 +632,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       suppressNextBroadcastRef.current = false;
       return;
     }
-    if (!state.simulateOffline && broadcastRef.current?.active) {
+    if (!state.simulateOffline && browserOnline && broadcastRef.current?.active) {
       broadcastRef.current.publish({
         senderId: clientIdRef.current,
         sentAt: Date.now(),
@@ -608,7 +642,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         familyInquiries: state.familyInquiries,
       });
     }
-  }, [state, hydrated]);
+  }, [state, hydrated, browserOnline]);
 
   // Shared cross-device Supabase Realtime Broadcast (redacted: NO idTraits / idAuditLog over anon!)
   useEffect(() => {
@@ -724,10 +758,12 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
   const flushOfflineQueue = useCallback(() => {
     const current = stateRef.current;
-    const count = current.offlineQueue.length;
-    if (count === 0) return;
+    const pendingItems = current.offlineQueue.filter((item) => !item.synced);
+    if (pendingItems.length === 0) return;
     const ts = nowIst();
-    const items = [...current.offlineQueue].reverse();
+    const items = [...pendingItems].reverse();
+    let replayedCount = 0;
+    let skippedCount = 0;
 
     setState((prev) => {
       let nextCases = prev.cases;
@@ -736,14 +772,23 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       for (const item of items) {
         try {
           const parsed = JSON.parse(item.payload) as Record<string, unknown>;
+          // Patient-safety invariant: NEVER fall back to prev.activeTagId when replaying queued events.
+          const itemTagId =
+            (typeof item.tagId === "string" && item.tagId.trim()) ||
+            (typeof parsed.tagId === "string" && parsed.tagId.trim()) ||
+            "";
+          if (!itemTagId || !nextCases.some((c) => c.tagId === itemTagId)) {
+            skippedCount += 1;
+            continue;
+          }
+
           if (item.kind === "pre_alert" && typeof parsed.targetId === "string") {
             const targetId = parsed.targetId;
-            const tagId = typeof parsed.tagId === "string" ? parsed.tagId : prev.activeTagId;
             nextHospitals = nextHospitals.map((h) =>
               h.id === targetId ? { ...h, status: "PENDING" } : h
             );
             nextCases = nextCases.map((c) =>
-              c.tagId === tagId
+              c.tagId === itemTagId
                 ? {
                     ...c,
                     status: "ALERT_SENT",
@@ -753,7 +798,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                       {
                         id: uid("tr"),
                         stepType: "ALERT_V1",
-                        summary: `Replayed queued alert to ${nextHospitals.find((h) => h.id === targetId)?.shortName ?? targetId}`,
+                        summary: `Replayed queued alert for ${itemTagId} to ${nextHospitals.find((h) => h.id === targetId)?.shortName ?? targetId}`,
                         evidenceRef: `[Outbox Replay · ${ts}]`,
                         timestamp: ts,
                       },
@@ -762,10 +807,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   }
                 : c
             );
+            replayedCount += 1;
           } else if (item.kind === "observation" && parsed.label && parsed.bodyZone) {
             const obs = parsed as unknown as ClinicalObservation;
             nextCases = nextCases.map((c) =>
-              c.tagId === prev.activeTagId
+              c.tagId === itemTagId
                 ? {
                     ...c,
                     lastUpdatedAt: ts,
@@ -776,9 +822,12 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   }
                 : c
             );
+            replayedCount += 1;
+          } else {
+            skippedCount += 1;
           }
         } catch {
-          // ignore malformed queued entry
+          skippedCount += 1;
         }
       }
 
@@ -790,7 +839,13 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         simulateOffline: false,
       };
     });
-    toast.success(`Replayed ${count} queued event(s)`);
+    if (skippedCount > 0) {
+      toast.warning(
+        `Replayed ${replayedCount} event(s); skipped ${skippedCount} item(s) missing a valid patient tag`
+      );
+    } else {
+      toast.success(`Replayed ${replayedCount} queued event(s)`);
+    }
   }, []);
 
   const updateLocation = useCallback(
@@ -829,7 +884,82 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       const ts = nowIst();
       setState((prev) => ({
         ...prev,
-        cases: updateActiveCase((c) => ({ ...c, triage, lastUpdatedAt: ts }), prev),
+        cases: updateActiveCase(
+          (c) => ({ ...c, triage, suggestedTriage: null, lastUpdatedAt: ts }),
+          prev
+        ),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const acceptSuggestedTriage = useCallback(() => {
+    const ts = nowIst();
+    const curCase =
+      stateRef.current.cases.find((c) => c.tagId === stateRef.current.activeTagId) ??
+      stateRef.current.cases[0];
+    const suggested = curCase?.suggestedTriage;
+    if (!suggested) return;
+
+    setState((prev) => ({
+      ...prev,
+      cases: updateActiveCase(
+        (c) => {
+          if (!c.suggestedTriage) return c;
+          const level = c.suggestedTriage.level;
+          const reason = c.suggestedTriage.reason;
+          return {
+            ...c,
+            triage: level,
+            suggestedTriage: null,
+            lastUpdatedAt: ts,
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "VISION_EXTRACT",
+                summary: `Medic confirmed suggested triage: ${level === "AMBER" ? "YELLOW" : level}`,
+                evidenceRef: `[MEDIC_CONFIRMED · ${ts}]`,
+                reasoning: reason,
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          };
+        },
+        prev
+      ),
+    }));
+    toast.success(`Triage confirmed: ${suggested.level === "AMBER" ? "YELLOW" : suggested.level}`);
+  }, [updateActiveCase]);
+
+  const setAgeGroup = useCallback(
+    (ageGroup: "adult" | "child") => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase((c) => ({ ...c, ageGroup, lastUpdatedAt: ts }), prev),
+      }));
+    },
+    [updateActiveCase]
+  );
+
+  const setVitals = useCallback(
+    (patch: {
+      respirations?: RescueCase["respirations"];
+      perfusion?: RescueCase["perfusion"];
+    }) => {
+      const ts = nowIst();
+      setState((prev) => ({
+        ...prev,
+        cases: updateActiveCase(
+          (c) => ({
+            ...c,
+            ...(patch.respirations !== undefined ? { respirations: patch.respirations } : {}),
+            ...(patch.perfusion !== undefined ? { perfusion: patch.perfusion } : {}),
+            lastUpdatedAt: ts,
+          }),
+          prev
+        ),
       }));
     },
     [updateActiveCase]
@@ -878,14 +1008,18 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           timestamp: ts,
           alertVersion: current.alertVersion,
         };
-        const queueItem = prev.simulateOffline
+        const isOffline =
+          prev.simulateOffline || (typeof navigator !== "undefined" && !navigator.onLine);
+        const queueItem = isOffline
           ? [
               {
                 id: uid("q"),
+                tagId: current.tagId,
                 kind: "observation" as const,
-                label: `Observation: ${obs.label}`,
+                label: `[${current.tagId}] Observation: ${obs.label}`,
                 createdAt: ts,
-                payload: JSON.stringify(entry),
+                payload: JSON.stringify({ ...entry, tagId: current.tagId }),
+                synced: false,
               },
               ...prev.offlineQueue,
             ]
@@ -960,32 +1094,68 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         cases: updateActiveCase(
           (c) => {
-            const keptObs = c.clinicalObservations.filter((o) => o.source !== "AI_VISION");
-            const newObs: ClinicalObservation[] = payload.observations.map((o) => ({
-              ...o,
-              id: uid("obs"),
-              source: "AI_VISION",
-              verified: false,
-              timestamp: ts,
-              alertVersion: c.alertVersion,
-            }));
+            // Preserve all medic-verified observations and non-AI entries; only replace unverified AI_VISION drafts.
+            const keptObs = c.clinicalObservations.filter(
+              (o) => o.source !== "AI_VISION" || o.verified === true
+            );
+            const seenObsKeys = new Set(
+              keptObs.map((o) => `${o.bodyZone}::${o.label.trim().toLowerCase()}`)
+            );
+            const newObs: ClinicalObservation[] = [];
+            for (const o of payload.observations) {
+              const key = `${o.bodyZone}::${o.label.trim().toLowerCase()}`;
+              if (seenObsKeys.has(key)) continue;
+              seenObsKeys.add(key);
+              newObs.push({
+                ...o,
+                id: uid("obs"),
+                source: "AI_VISION",
+                verified: false,
+                timestamp: ts,
+                alertVersion: c.alertVersion,
+              });
+            }
 
-            const keptTraits = c.idTraits.filter((t) => t.source !== "AI_VISION");
-            const newTraits: IdTrait[] = payload.idTraits.map((t) => ({
-              ...t,
-              id: uid("id"),
-              source: "AI_VISION",
-              verified: false,
-              timestamp: ts,
-            }));
+            // Preserve all medic-verified ID traits and non-AI entries; only replace unverified AI_VISION drafts.
+            const keptTraits = c.idTraits.filter(
+              (t) => t.source !== "AI_VISION" || t.verified === true
+            );
+            const seenTraitKeys = new Set(
+              keptTraits.map(
+                (t) => `${t.bodyZone}::${t.category}::${t.description.trim().toLowerCase()}`
+              )
+            );
+            const newTraits: IdTrait[] = [];
+            for (const t of payload.idTraits) {
+              const key = `${t.bodyZone}::${t.category}::${t.description.trim().toLowerCase()}`;
+              if (seenTraitKeys.has(key)) continue;
+              seenTraitKeys.add(key);
+              newTraits.push({
+                ...t,
+                id: uid("id"),
+                source: "AI_VISION",
+                verified: false,
+                timestamp: ts,
+              });
+            }
 
             const nextProfile: PersonProfile | null = payload.personProfile
               ? { ...payload.personProfile, source: "AI_VISION", updatedAt: ts }
               : c.personProfile ?? null;
 
+            const nextSuggestedTriage = payload.suggestedTriage
+              ? {
+                  level: payload.suggestedTriage,
+                  reason:
+                    payload.triageReason ||
+                    "Visible cue detected — medic confirmation required",
+                }
+              : c.suggestedTriage ?? null;
+
             return {
               ...c,
-              triage: payload.suggestedTriage ?? c.triage,
+              // Patient-safety invariant: never silently overwrite medic triage with AI vision output.
+              suggestedTriage: nextSuggestedTriage,
               personProfile: nextProfile,
               photoThumb: payload.photoThumb ?? c.photoThumb ?? null,
               clinicalObservations: [...newObs, ...keptObs],
@@ -996,12 +1166,13 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   id: uid("tr"),
                   stepType: "VISION_EXTRACT",
                   summary: nextProfile
-                    ? `Auto-tagged ${c.tagId}: ${nextProfile.summaryLine}`
-                    : `Auto-logged ${newObs.length} visible finding(s) from ${payload.sourceLabel}`,
-                  evidenceRef: `[${payload.sourceLabel} · AUTO_TAGGED]`,
-                  reasoning:
-                    payload.triageReason ||
-                    "Auto-extracted for rapid field response. Edit or override anytime.",
+                    ? `Drafted ${c.tagId}: ${nextProfile.summaryLine}`
+                    : `Drafted ${newObs.length} visible finding(s) from ${payload.sourceLabel}`,
+                  evidenceRef: `[${payload.sourceLabel} · UNVERIFIED_DRAFT]`,
+                  reasoning: payload.suggestedTriage
+                    ? `Suggested ${payload.suggestedTriage === "AMBER" ? "YELLOW" : payload.suggestedTriage} (${nextSuggestedTriage?.reason}). Medic confirmation required before triage changes.`
+                    : payload.triageReason ||
+                      "Drafted for rapid field review. Verified findings preserved.",
                   timestamp: ts,
                 },
                 ...c.traces,
@@ -1056,16 +1227,20 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       const hosp = current.hospitals.find((h) => h.id === targetId);
       const eta = hosp ? effectiveEta(hosp) : 8;
 
-      if (current.simulateOffline) {
+      const isOffline =
+        current.simulateOffline || (typeof navigator !== "undefined" && !navigator.onLine);
+      if (isOffline) {
         setState((prev) => ({
           ...prev,
           offlineQueue: [
             {
               id: uid("q"),
+              tagId: curCase.tagId,
               kind: "pre_alert",
-              label: `Alert v${curCase.alertVersion} -> ${hosp?.shortName ?? targetId}`,
+              label: `[${curCase.tagId}] Alert v${curCase.alertVersion} -> ${hosp?.shortName ?? targetId}`,
               createdAt: ts,
               payload: JSON.stringify({ targetId, tagId: curCase.tagId }),
+              synced: false,
             },
             ...prev.offlineQueue,
           ],
@@ -1402,9 +1577,14 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     (
       label: string,
       note: string,
-      source: ClinicalObservation["source"] = "VOICE_RESPONDER"
+      source: ClinicalObservation["source"] = "VOICE_RESPONDER",
+      bodyZone: BodyZoneId = "head"
     ) => {
       const ts = nowIst();
+      const isVerified =
+        source === "MEDIC_CONFIRMED" ||
+        source === "MANUAL_RESPONDER" ||
+        source === "QR_VERIFIED";
       setState((prev) => ({
         ...prev,
         cases: updateActiveCase(
@@ -1412,13 +1592,13 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             const nextVersion = c.alertVersion + 1;
             const obs: ClinicalObservation = {
               id: uid("obs"),
-              bodyZone: "head",
+              bodyZone,
               label,
               severityFlag: "RED_FLAG",
               notes: note,
               source,
-              verified: true,
-              verifiedBy: "Responder-1",
+              verified: isVerified,
+              ...(isVerified ? { verifiedBy: "Responder-1" } : {}),
               timestamp: ts,
               alertVersion: nextVersion,
             };
@@ -1435,7 +1615,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   id: uid("tr"),
                   stepType: "ALERT_V2",
                   summary: `Escalated to Alert v${nextVersion}: ${label}`,
-                  evidenceRef: `[${source} · ${ts}]`,
+                  evidenceRef: `[${source} · ${bodyZone} · ${ts}]`,
                   reasoning:
                     "Critical danger sign reported mid-transport. Hospital must issue fresh acknowledgement.",
                   timestamp: ts,
@@ -1451,6 +1631,70 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     },
     [updateActiveCase]
   );
+
+  const undoLastDeterioration = useCallback(() => {
+    const current = stateRef.current;
+    const curCase =
+      current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+    if (curCase.alertVersion <= 1 && !curCase.requiresFreshAck) {
+      toast.info("No active escalation update to undo.");
+      return;
+    }
+
+    const ts = nowIst();
+    setState((prev) => ({
+      ...prev,
+      cases: updateActiveCase(
+        (c) => {
+          const prevVersion = c.alertVersion;
+          const nextVersion = Math.max(1, c.alertVersion - 1);
+          const idxToRemove = c.clinicalObservations.findIndex(
+            (o) =>
+              o.source === "VOICE_RESPONDER" &&
+              o.severityFlag === "RED_FLAG" &&
+              !o.verified
+          );
+          const removedObs =
+            idxToRemove >= 0 ? c.clinicalObservations[idxToRemove] : null;
+          const nextObs =
+            idxToRemove >= 0
+              ? c.clinicalObservations.filter((_, i) => i !== idxToRemove)
+              : c.clinicalObservations;
+          const nextStatus =
+            c.status === "DETERIORATION_UPDATE"
+              ? c.assignedHospitalId
+                ? "ACCEPTED"
+                : "CAPTURED"
+              : c.status;
+
+          return {
+            ...c,
+            status: nextStatus,
+            alertVersion: nextVersion,
+            requiresFreshAck: false,
+            lastUpdatedAt: ts,
+            clinicalObservations: nextObs,
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "VOICE_RETRACTED",
+                summary: removedObs
+                  ? `Retracted voice alert "${removedObs.label}" (Alert v${prevVersion} → v${nextVersion})`
+                  : `Reverted escalation Alert v${prevVersion} → v${nextVersion}`,
+                evidenceRef: `[VOICE_RETRACTED · ${ts}]`,
+                reasoning:
+                  "Responder retracted the most recent mid-transport escalation; fresh ack cleared.",
+                timestamp: ts,
+              },
+              ...c.traces,
+            ],
+          };
+        },
+        prev
+      ),
+    }));
+    toast.info("Last deterioration escalation retracted");
+  }, [updateActiveCase]);
 
   const hospitalAcknowledgeUpdate = useCallback(
     (actor = "ER Desk") => {
@@ -1682,6 +1926,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       value={{
         ...state,
         activeCase,
+        isOnline,
         setDarkMode,
         setSimulateOffline,
         flushOfflineQueue,
@@ -1689,6 +1934,9 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         createNewCase,
         updateLocation,
         setTriage,
+        acceptSuggestedTriage,
+        setAgeGroup,
+        setVitals,
         setConsciousness,
         verifyObservation,
         addObservation,
@@ -1701,6 +1949,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         approveReroute,
         hospitalAccept,
         triggerDeterioration,
+        undoLastDeterioration,
         hospitalAcknowledgeUpdate,
         scanQrArrival,
         addTrace,

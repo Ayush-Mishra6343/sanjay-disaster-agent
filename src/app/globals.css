@@ -28,11 +28,11 @@
   --text-secondary: #334155;
   --text-muted: #5b6779;
 
-  --triage-red: #dc2626;
+  --triage-red: #b91c1c;
   --triage-red-fill: #dc2626;
   --triage-red-soft: rgba(220, 38, 38, 0.12);
   --triage-red-border: rgba(220, 38, 38, 0.3);
-  --triage-amber: #b45309;
+  --triage-amber: #92400e;
   --triage-amber-fill: #d97706;
   --triage-amber-on-fill: #ffffff;
   --triage-amber-soft: rgba(217, 119, 6, 0.14);
@@ -43,10 +43,10 @@
   --triage-green-border: rgba(5, 150, 105, 0.3);
   --triage-black: #0f172a;
 
-  --accent-ops: #0284c7;
-  --accent-ops-fill: #0284c7;
-  --accent-ops-soft: rgba(2, 132, 199, 0.12);
-  --accent-ops-border: rgba(2, 132, 199, 0.3);
+  --accent-ops: #0369a1;
+  --accent-ops-fill: #0369a1;
+  --accent-ops-soft: rgba(3, 105, 161, 0.12);
+  --accent-ops-border: rgba(3, 105, 161, 0.3);
 
   --vignette-edge: rgba(226, 232, 240, 0.42);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -87,7 +87,7 @@
   --triage-black: #050609;
 
   --accent-ops: #7dd3fc;
-  --accent-ops-fill: #0ea5e9;
+  --accent-ops-fill: #0369a1;
   --accent-ops-soft: rgba(56, 189, 248, 0.16);
   --accent-ops-border: rgba(125, 211, 252, 0.36);
   --vignette-edge: rgba(4, 6, 12, 0.54);
@@ -324,6 +324,7 @@ body {
   .voice-bar-wave,
   .aura-breathe,
   .beacon-ring,
+  .sanjay-sonar-ring::after,
   .animate-ping,
   .animate-pulse {
     animation: none;

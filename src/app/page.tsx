@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
 import {
@@ -17,8 +17,58 @@ import {
 import { OpsMap, type MapTagMarker, type MapViewMode } from "@/components/ops-map";
 import { VoiceBar } from "@/components/voice-bar";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
+import type { AgentTrace, Hospital as HospitalRecord, TrafficStatus } from "@/lib/sanjay-types";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+
+const TRACE_STEP_LABELS: Record<AgentTrace["stepType"], string> = {
+  GPS_LOCK: "GPS locked",
+  VISION_EXTRACT: "Photo scanned",
+  HOSPITAL_SCORE: "Hospitals ranked",
+  REROUTE: "Reroute proposed",
+  ALERT_V1: "Pre-alert sent",
+  ALERT_V2: "Escalated v2",
+  QR_CHECK: "QR check",
+  ID_VAULT: "ID vault",
+  VOICE_PARSE: "Voice turn",
+  VOICE_RETRACTED: "Voice retracted",
+};
+
+function traceEvidenceHref(ref: string, stepType: AgentTrace["stepType"]): string | null {
+  const upper = ref.toUpperCase();
+  if (
+    stepType === "QR_CHECK" ||
+    stepType === "ALERT_V1" ||
+    stepType === "ALERT_V2" ||
+    upper.includes("QR") ||
+    upper.includes("ALERT")
+  ) {
+    return "/hospital";
+  }
+  if (
+    stepType === "VISION_EXTRACT" ||
+    stepType === "VOICE_PARSE" ||
+    stepType === "VOICE_RETRACTED" ||
+    upper.includes("VISION") ||
+    upper.includes("VOICE")
+  ) {
+    return "/field";
+  }
+  return null;
+}
+
+function trafficLabelMeta(status: TrafficStatus = "CLEAR", delay = 0) {
+  switch (status) {
+    case "BLOCKED":
+      return { label: "Blocked", cls: "text-[var(--triage-red)]" };
+    case "HEAVY":
+      return { label: `Heavy +${delay}m`, cls: "text-[#c2410c] dark:text-[#fb923c]" };
+    case "MODERATE":
+      return { label: `Slow +${delay}m`, cls: "text-[var(--triage-amber)]" };
+    default:
+      return { label: "Clear", cls: "text-[var(--triage-green)]" };
+  }
+}
 
 export default function SpatialCommandHome() {
   const {
@@ -65,8 +115,22 @@ export default function SpatialCommandHome() {
           : "At scene",
       etaLabel: h ? (h.trafficStatus === "BLOCKED" ? "Blk" : `${effectiveEta(h)}m`) : "—",
       accuracyM: c.location.accuracyM,
+      urgent:
+        c.requiresFreshAck ||
+        c.status === "DETERIORATION_UPDATE" ||
+        (c.triage === "RED" && c.status === "CAPTURED"),
     };
   });
+  const sortedHospitals = useMemo<HospitalRecord[]>(() => {
+    return [...hospitals].sort((a, b) => {
+      const aBlocked =
+        a.status === "DECLINED" || a.icuFull || a.traumaBeds === 0 || a.trafficStatus === "BLOCKED";
+      const bBlocked =
+        b.status === "DECLINED" || b.icuFull || b.traumaBeds === 0 || b.trafficStatus === "BLOCKED";
+      if (aBlocked !== bBlocked) return aBlocked ? 1 : -1;
+      return effectiveEta(a) - effectiveEta(b);
+    });
+  }, [hospitals]);
   const focusedTagId = activeCase.tagId;
   const focusedTag = mapTags.find((t) => t.id === focusedTagId) ?? mapTags[0];
   const [familyQuery, setFamilyQuery] = useState("");
@@ -277,14 +341,16 @@ export default function SpatialCommandHome() {
 
           <div className="space-y-1 max-h-[290px] overflow-y-auto pr-0.5">
             {cases.map((c) => {
-              const dotBg =
+              const dotCls =
                 c.triage === "GREEN"
                   ? "bg-[#10b981]"
                   : c.triage === "AMBER"
                   ? "bg-[#f59e0b]"
                   : c.triage === "BLACK"
                   ? "bg-[#52525b]"
-                  : "bg-[#ef4444]";
+                  : c.triage === "RED"
+                  ? "bg-[#ef4444]"
+                  : "border-2 border-sky-400 bg-transparent";
               const hosp = hospitals.find(
                 (h) => h.id === (c.assignedHospitalId || c.recommendedHospitalId)
               );
@@ -313,7 +379,7 @@ export default function SpatialCommandHome() {
                   )}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <span className={cn("h-2 w-2 rounded-full mt-1.5 shrink-0", dotBg)} />
+                    <span className={cn("h-2 w-2 rounded-full mt-1.5 shrink-0", dotCls)} />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono-nums text-xs font-semibold">{c.tagId}</span>
@@ -458,101 +524,168 @@ export default function SpatialCommandHome() {
         {/* Tab Body */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
           {tab === "trace" &&
-            activeCase.traces.map((tr) => (
-              <motion.div
-                key={tr.id}
-                initial={{ opacity: 0.9, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-                className="space-y-1 pb-3 border-b border-[var(--border-hairline)] last:border-b-0"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 text-[11px] font-semibold",
-                      tr.stepType === "REROUTE" || tr.stepType === "ALERT_V2"
-                        ? "text-[var(--triage-red)]"
-                        : tr.stepType === "QR_CHECK"
-                        ? "text-[var(--triage-green)]"
-                        : "text-[var(--accent-ops)]"
-                    )}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                    {tr.stepType}
-                  </span>
-                  <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
-                    {tr.timestamp}
-                  </span>
-                </div>
-                <p className="text-xs font-medium text-[var(--text-primary)] leading-snug break-words [overflow-wrap:anywhere]">
-                  {tr.summary}
-                </p>
-                {tr.reasoning && (
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed break-words [overflow-wrap:anywhere]">
-                    {tr.reasoning}
+            activeCase.traces.map((tr) => {
+              const href = traceEvidenceHref(tr.evidenceRef, tr.stepType);
+              return (
+                <motion.div
+                  key={tr.id}
+                  initial={{ opacity: 0.9, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+                  className="space-y-1 pb-3 border-b border-[var(--border-hairline)] last:border-b-0"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 text-[11px] font-semibold",
+                        tr.stepType === "REROUTE" || tr.stepType === "ALERT_V2"
+                          ? "text-[var(--triage-red)]"
+                          : tr.stepType === "QR_CHECK"
+                          ? "text-[var(--triage-green)]"
+                          : "text-[var(--accent-ops)]"
+                      )}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                      {TRACE_STEP_LABELS[tr.stepType] ?? tr.stepType}
+                    </span>
+                    <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                      {tr.timestamp}
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-[var(--text-primary)] leading-snug break-words [overflow-wrap:anywhere]">
+                    {tr.summary}
                   </p>
-                )}
-                <div className="font-mono-nums text-[10px] text-[var(--text-muted)]">
-                  {tr.evidenceRef}
-                </div>
-                {tr.requiresApproval && !tr.approved && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--triage-amber)]">
-                    Awaiting approval above ↑
-                  </span>
-                )}
-                {tr.approved && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--triage-green)]">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Approved by responder
-                  </span>
-                )}
-              </motion.div>
-            ))}
+                  {tr.reasoning && (
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed break-words [overflow-wrap:anywhere]">
+                      {tr.reasoning}
+                    </p>
+                  )}
+                  <div>
+                    {href ? (
+                      <Link
+                        href={href}
+                        className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-hairline)] px-1.5 py-0.5 font-mono-nums text-[10px] text-[var(--accent-ops)] transition-colors"
+                      >
+                        {tr.evidenceRef}
+                        <ArrowRight className="h-2.5 w-2.5" />
+                      </Link>
+                    ) : (
+                      <span className="inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-nums text-[10px] text-[var(--text-muted)]">
+                        {tr.evidenceRef}
+                      </span>
+                    )}
+                  </div>
+                  {tr.requiresApproval && !tr.approved && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--triage-amber)]">
+                      Awaiting approval above ↑
+                    </span>
+                  )}
+                  {tr.approved && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--triage-green)]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Approved by responder
+                    </span>
+                  )}
+                </motion.div>
+              );
+            })}
 
           {tab === "hospitals" &&
-            hospitals.map((h) => (
-              <div
-                key={h.id}
-                className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border-hairline)] last:border-b-0"
-              >
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold">{h.name}</div>
-                  <div className="font-mono-nums text-[10px] text-[var(--text-muted)]">
-                    ETA {h.trafficStatus === "BLOCKED" ? "Blocked" : `${effectiveEta(h)}m`} · Trauma{" "}
-                    {h.traumaBeds} · ICU {h.icuFull ? "FULL" : "OPEN"}
-                  </div>
-                  {h.declineReason && (
-                    <p className="text-[11px] text-[var(--triage-red)]">{h.declineReason}</p>
+            sortedHospitals.map((h) => {
+              const isAssigned = activeCase.assignedHospitalId === h.id;
+              const isRec = activeCase.recommendedHospitalId === h.id;
+              const isBlocked = h.trafficStatus === "BLOCKED";
+              const isUnavailable =
+                h.status === "DECLINED" || h.icuFull || h.traumaBeds === 0 || isBlocked;
+              const bypassReason = isBlocked
+                ? "Blocked"
+                : h.icuFull
+                ? "ICU full"
+                : h.traumaBeds === 0
+                ? "0 beds"
+                : h.status === "DECLINED"
+                ? "Declined"
+                : null;
+              const tMeta = trafficLabelMeta(h.trafficStatus, h.trafficDelayMin);
+              const canSimulateDecline =
+                (isAssigned || isRec) &&
+                !isUnavailable &&
+                h.status !== "DECLINED" &&
+                h.status !== "ACCEPTED";
+              const effEta = effectiveEta(h);
+              const etaText = isBlocked
+                ? "Blocked"
+                : (h.trafficDelayMin ?? 0) > 0
+                ? `${effEta}m (${h.etaMinutes}+${h.trafficDelayMin})`
+                : `${effEta}m`;
+
+              return (
+                <div
+                  key={h.id}
+                  className={cn(
+                    "flex items-start justify-between gap-3 pb-3 border-b border-[var(--border-hairline)] last:border-b-0",
+                    isUnavailable && "opacity-75"
                   )}
-                </div>
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  <span
-                    className={cn(
-                      "rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap",
-                      h.status === "ACCEPTED"
-                        ? "bg-[var(--triage-green-soft)] text-[var(--triage-green)]"
-                        : h.status === "DECLINED"
-                        ? "bg-[var(--triage-red-soft)] text-[var(--triage-red)]"
-                        : h.status === "REROUTED"
-                        ? "bg-[var(--accent-ops-soft)] text-[var(--accent-ops)]"
-                        : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-semibold leading-snug">{h.name}</span>
+                      {isAssigned && (
+                        <span className="text-[10px] font-semibold text-[var(--triage-green)]">
+                          · Assigned
+                        </span>
+                      )}
+                      {!isAssigned && isRec && !isUnavailable && (
+                        <span className="text-[10px] font-semibold text-[var(--accent-ops)]">
+                          · Recommended
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                      ETA {etaText} · {h.traumaBeds === 1 ? "1 bed" : `${h.traumaBeds} beds`} ·{" "}
+                      <span className={tMeta.cls}>{tMeta.label}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                      <span>{h.corridorName ?? "Main corridor"}</span>
+                      {bypassReason && (
+                        <span className="rounded-full bg-[var(--triage-red-soft)] text-[var(--triage-red)] px-1.5 py-0.5 font-semibold">
+                          {bypassReason}
+                        </span>
+                      )}
+                    </div>
+                    {h.declineReason && (
+                      <p className="text-[11px] text-[var(--triage-red)]">{h.declineReason}</p>
                     )}
-                  >
-                    {h.status}
-                  </span>
-                  {h.status !== "DECLINED" && h.status !== "ACCEPTED" && (
-                    <button
-                      type="button"
-                      onClick={() => hospitalDecline(h.id, "ICU Full / Diverting")}
-                      className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--triage-red)] hover:underline cursor-pointer whitespace-nowrap"
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap",
+                        h.status === "ACCEPTED"
+                          ? "bg-[var(--triage-green-soft)] text-[var(--triage-green)]"
+                          : h.status === "DECLINED"
+                          ? "bg-[var(--triage-red-soft)] text-[var(--triage-red)]"
+                          : h.status === "REROUTED"
+                          ? "bg-[var(--accent-ops-soft)] text-[var(--accent-ops)]"
+                          : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                      )}
                     >
-                      <XCircle className="h-3 w-3" />
-                      Simulate Decline
-                    </button>
-                  )}
+                      {h.status}
+                    </span>
+                    {canSimulateDecline && (
+                      <button
+                        type="button"
+                        onClick={() => hospitalDecline(h.id, "ICU Full / Diverting")}
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--triage-red)] hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        <XCircle className="h-3 w-3" />
+                        Simulate Decline
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
           {tab === "reunify" && (
             <div className="space-y-3">

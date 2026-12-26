@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { QrScanner } from "@/components/qr-scanner";
 import { BodyMap } from "@/components/body-map";
 import { OpsMap } from "@/components/ops-map";
+import { ProvenanceBadge } from "@/components/status-badges";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
 import type { BodyZoneId, Hospital, TrafficStatus } from "@/lib/sanjay-types";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,11 @@ function trafficMeta(status: TrafficStatus = "CLEAR", delay = 0) {
     case "BLOCKED":
       return { label: "Blocked", dot: "bg-[#dc2626]", text: "text-[var(--triage-red)]" };
     case "HEAVY":
-      return { label: `Heavy +${delay}m`, dot: "bg-[#ea580c]", text: "text-[#f97316]" };
+      return {
+        label: `Heavy +${delay}m`,
+        dot: "bg-[#ea580c]",
+        text: "text-[#c2410c] dark:text-[#fb923c]",
+      };
     case "MODERATE":
       return { label: `Slow +${delay}m`, dot: "bg-[#d97706]", text: "text-[var(--triage-amber)]" };
     default:
@@ -79,7 +84,11 @@ export default function SpatialHospitalErPage() {
   };
 
   const handleScan = (value: string) => {
-    setScanResult(scanQrArrival(value, "ER Desk — Nurse Priya"));
+    const res = scanQrArrival(value, "ER Desk — Nurse Priya");
+    setScanResult(res);
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(res.ok ? [40] : [70, 40, 70]);
+    }
   };
 
   return (
@@ -156,9 +165,9 @@ export default function SpatialHospitalErPage() {
               metroHosp.status !== "DECLINED" &&
               activeCase.status !== "ARRIVED_QR_VERIFIED" && (
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
-                  className="rounded-lg text-[var(--triage-red)]"
+                  className="rounded-lg border border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--triage-red)] hover:border-[var(--triage-red-border)] font-normal"
                   onClick={() => hospitalDecline("hosp-metro", "ICU Full / No Neuro Slot")}
                 >
                   Simulate Madhuraj Decline
@@ -214,6 +223,22 @@ export default function SpatialHospitalErPage() {
                 const isRec = activeCase.recommendedHospitalId === h.id;
                 const isUnavailable =
                   h.status === "DECLINED" || h.icuFull || h.trafficStatus === "BLOCKED";
+                const bypassPill =
+                  h.trafficStatus === "BLOCKED"
+                    ? "Skipped · Blocked"
+                    : h.icuFull
+                    ? "Skipped · ICU full"
+                    : h.traumaBeds === 0
+                    ? "Skipped · 0 beds"
+                    : h.status === "DECLINED"
+                    ? "Skipped · Declined"
+                    : null;
+                const etaDisplay =
+                  h.trafficStatus === "BLOCKED"
+                    ? "—"
+                    : (h.trafficDelayMin ?? 0) > 0
+                    ? `${effEta}m (${h.etaMinutes}+${h.trafficDelayMin})`
+                    : `${effEta}m`;
 
                 return (
                   <motion.div
@@ -223,7 +248,7 @@ export default function SpatialHospitalErPage() {
                     className="py-3.5 flex flex-wrap items-center justify-between gap-3"
                   >
                     <div className="space-y-0.5 min-w-[200px]">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-[var(--text-primary)]">
                           {h.name}
                         </span>
@@ -237,9 +262,9 @@ export default function SpatialHospitalErPage() {
                             · Recommended
                           </span>
                         )}
-                        {h.status === "DECLINED" && (
-                          <span className="text-[11px] font-semibold text-[var(--triage-red)]">
-                            · Declined
+                        {bypassPill && (
+                          <span className="rounded-full bg-[var(--triage-red-soft)] text-[var(--triage-red)] px-2 py-0.5 text-[10px] font-semibold">
+                            {bypassPill}
                           </span>
                         )}
                       </div>
@@ -263,8 +288,8 @@ export default function SpatialHospitalErPage() {
                         {tMeta.label}
                       </button>
 
-                      <span className="font-mono-nums text-sm font-semibold min-w-[38px] text-right">
-                        {h.trafficStatus === "BLOCKED" ? "—" : `${effEta}m`}
+                      <span className="font-mono-nums text-sm font-semibold min-w-[54px] text-right">
+                        {etaDisplay}
                       </span>
 
                       {!isAssigned && !isUnavailable && activeCase.status !== "ARRIVED_QR_VERIFIED" && (
@@ -297,30 +322,65 @@ export default function SpatialHospitalErPage() {
             </div>
 
             <div className="divide-y divide-[var(--border-hairline)]">
-              {[...activeCase.clinicalObservations]
-                .sort((a, b) => b.alertVersion - a.alertVersion)
-                .map((obs) => (
-                  <div key={obs.id} className="py-3.5 space-y-1">
-                    <div className="flex items-start justify-between gap-2 min-w-0">
-                      <span className="inline-flex items-start gap-2 text-sm font-medium min-w-0 break-words [overflow-wrap:anywhere]">
-                        <span
-                          className={cn(
-                            "h-2 w-2 rounded-full shrink-0 mt-1.5",
-                            obs.severityFlag === "RED_FLAG" ? "bg-[#dc2626]" : "bg-[#d97706]"
-                          )}
-                        />
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{obs.label}</span>
-                      </span>
-                      <span className="font-mono-nums text-[10px] text-[var(--text-muted)] shrink-0">
-                        {obs.timestamp}
-                      </span>
+              {(() => {
+                const ordered = [...activeCase.clinicalObservations].sort(
+                  (a, b) => b.alertVersion - a.alertVersion
+                );
+                const hasV2 = ordered.some((o) => o.alertVersion > 1);
+                return ordered.map((obs, idx) => {
+                  const prev = idx > 0 ? ordered[idx - 1] : null;
+                  const showV2Divider = idx === 0 && obs.alertVersion > 1;
+                  const showV1Divider =
+                    hasV2 && prev && prev.alertVersion > 1 && obs.alertVersion <= 1;
+                  return (
+                    <div key={obs.id} className="space-y-0">
+                      {showV2Divider && (
+                        <div className="pb-2 pt-0.5 flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--triage-red-soft)] border border-[var(--triage-red-border)] px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[var(--triage-red)] uppercase">
+                            v{obs.alertVersion} ESCALATION — NEW
+                          </span>
+                          <span className="flex-1 h-px bg-[var(--triage-red-border)]" />
+                        </div>
+                      )}
+                      {showV1Divider && (
+                        <div className="pt-3 pb-1 flex items-center gap-2">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            Initial Pre-Alert (v1)
+                          </span>
+                          <span className="flex-1 h-px bg-[var(--border-hairline)]" />
+                        </div>
+                      )}
+                      <div className="py-3.5 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <span className="inline-flex items-start gap-2 text-sm font-medium min-w-0 break-words [overflow-wrap:anywhere]">
+                            <span
+                              className={cn(
+                                "h-2 w-2 rounded-full shrink-0 mt-1.5",
+                                obs.severityFlag === "RED_FLAG" ? "bg-[#dc2626]" : "bg-[#d97706]"
+                              )}
+                            />
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                              {obs.label}
+                            </span>
+                          </span>
+                          <span className="font-mono-nums text-[10px] text-[var(--text-muted)] shrink-0">
+                            {obs.timestamp}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)] pl-4 break-words [overflow-wrap:anywhere]">
+                          {obs.notes}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pl-4 pt-0.5">
+                          <ProvenanceBadge source={obs.source} verified={obs.verified} />
+                          <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                            v{obs.alertVersion}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)] pl-4 break-words [overflow-wrap:anywhere]">{obs.notes}</p>
-                    <p className="font-mono-nums text-[11px] text-[var(--text-muted)] pl-4">
-                      {obs.verified ? "Verified" : "Unverified draft"} · v{obs.alertVersion}
-                    </p>
-                  </div>
-                ))}
+                  );
+                });
+              })()}
             </div>
 
             {activeCase.arrivedAt && (
@@ -394,13 +454,14 @@ export default function SpatialHospitalErPage() {
                       </Button>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 text-xs">
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)]">
+                      <span className="font-medium">Demo checks:</span>
                       <button
                         type="button"
                         onClick={() => handleScan("SJ-019|AMBER|OTHER")}
-                        className="inline-flex items-center gap-1 text-[var(--triage-red)] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-red)] hover:border-[var(--triage-red-border)] transition-colors cursor-pointer"
                       >
-                        <XCircle className="h-3.5 w-3.5" />
+                        <XCircle className="h-3 w-3" />
                         Test wrong tag (SJ-019)
                       </button>
                       <button
@@ -410,9 +471,9 @@ export default function SpatialHospitalErPage() {
                             `${activeCase.tagId}|${activeCase.triage ?? "RED"}|HEAD-TRAUMA`
                           )
                         }
-                        className="inline-flex items-center gap-1 text-[var(--triage-green)] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-green)] hover:border-[var(--triage-green-border)] transition-colors cursor-pointer"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <CheckCircle2 className="h-3 w-3" />
                         Test valid tag ({activeCase.tagId})
                       </button>
                     </div>

@@ -16,6 +16,7 @@ export interface MapTagMarker {
   stage: string;
   etaLabel: string;
   accuracyM?: number;
+  urgent?: boolean;
 }
 
 interface OpsMapProps {
@@ -250,36 +251,72 @@ function build3DTagElement(
   viewMode: MapViewMode,
   onClick?: () => void
 ): HTMLDivElement {
-  const color =
+  const bg =
     tag.severity === "RED"
-      ? "#ef4444"
+      ? "#dc2626"
       : tag.severity === "AMBER"
       ? "#f59e0b"
       : tag.severity === "GREEN"
-      ? "#10b981"
+      ? "#047857"
       : tag.severity === "BLACK"
       ? "#3f3f46"
-      : "#38bdf8";
+      : "#0369a1";
+  const textColor = tag.severity === "AMBER" ? "#0b0e14" : "#ffffff";
   const ringSize = isSelected ? 42 : 28;
-  const stemHeight = isSelected ? (viewMode === "focus" ? 78 : 58) : 34;
+  // Offset SJ-019 taller in overview so its pill clears Regency's ground pill and avoids overlapping SJ-042
+  const stemHeight =
+    viewMode === "focus"
+      ? isSelected
+        ? 78
+        : 34
+      : tag.id === "SJ-019"
+      ? isSelected
+        ? 74
+        : 64
+      : isSelected
+      ? 58
+      : 34;
+
+  const isUrgent =
+    Boolean(tag.urgent) &&
+    tag.severity !== "GREEN" &&
+    tag.severity !== "BLACK";
 
   const wrap = document.createElement("div");
-  wrap.style.cssText = `display:flex;flex-direction:column;align-items:center;cursor:pointer;pointer-events:auto;position:relative;z-index:${isSelected ? 30 : 12};transform:translateY(${ringSize / 2}px);`;
-  if (onClick) wrap.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+  wrap.setAttribute("role", "button");
+  wrap.setAttribute("tabIndex", "0");
+  wrap.setAttribute(
+    "aria-label",
+    `Select tag ${tag.id}, ${tag.severity.toLowerCase()}, ${tag.stage}`
+  );
+  wrap.style.cssText = `display:flex;flex-direction:column;align-items:center;cursor:pointer;pointer-events:auto;position:relative;z-index:${isSelected ? 40 : 14};transform:translateY(${ringSize / 2}px);outline:none;`;
+  if (onClick) {
+    wrap.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onClick();
+    });
+    wrap.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      }
+    });
+  }
 
   const pill = document.createElement("div");
-  pill.style.cssText = `display:inline-flex;align-items:center;gap:5px;padding:${isSelected ? "5px 10px" : "3px 8px"};border-radius:999px;background:${color};color:${tag.severity === "AMBER" ? "#0b0e14" : "#fff"};font-family:var(--font-mono),monospace;font-size:${isSelected ? "11px" : "10px"};font-weight:700;white-space:nowrap;box-shadow:0 8px 22px ${color}66,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.88);`;
+  pill.style.cssText = `display:inline-flex;align-items:center;gap:5px;padding:${isSelected ? "5px 10px" : "3px 8px"};border-radius:999px;background:${bg};color:${textColor};font-family:var(--font-mono),monospace;font-size:${isSelected ? "11px" : "10px"};font-weight:700;white-space:nowrap;box-shadow:0 8px 22px ${bg}66,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.88);`;
   pill.textContent = isSelected ? `${tag.id} · ${tag.stage}` : tag.id;
 
   const stem = document.createElement("div");
-  stem.style.cssText = `width:2px;height:${stemHeight}px;background:linear-gradient(to bottom, ${color}, rgba(255,255,255,0.75));`;
+  stem.style.cssText = `width:2px;height:${stemHeight}px;background:linear-gradient(to bottom, ${bg}, rgba(255,255,255,0.75));`;
 
   const ring = document.createElement("div");
-  ring.className = isSelected ? "sanjay-sonar-ring" : "";
-  ring.style.cssText = `color:${color};width:${ringSize}px;height:${ringSize}px;border-radius:999px;border:${isSelected ? "2.5px" : "1.5px"} solid ${isSelected ? "#ffffff" : color};background:${color}22;box-shadow:0 0 18px ${color}55;margin-top:-${ringSize / 2}px;display:flex;align-items:center;justify-content:center;`;
+  ring.className = isUrgent ? "sanjay-sonar-ring" : "";
+  ring.style.cssText = `color:${bg};width:${ringSize}px;height:${ringSize}px;border-radius:999px;border:${isSelected ? "2.5px" : "1.5px"} solid ${isSelected ? "#ffffff" : bg};background:${bg}22;box-shadow:0 0 18px ${bg}55;margin-top:-${ringSize / 2}px;display:flex;align-items:center;justify-content:center;`;
 
   const dot = document.createElement("div");
-  dot.style.cssText = `width:7px;height:7px;border-radius:999px;background:${color};box-shadow:0 0 0 2px rgba(255,255,255,0.9);`;
+  dot.style.cssText = `width:7px;height:7px;border-radius:999px;background:${bg};box-shadow:0 0 0 2px rgba(255,255,255,0.9);`;
   ring.appendChild(dot);
 
   wrap.append(pill, stem, ring);
@@ -425,21 +462,28 @@ export function OpsMap({
         const mk = new maplibregl.Marker({ element: el, anchor: "bottom" })
           .setLngLat([t.lng, t.lat])
           .addTo(map);
-        mk.getElement().style.zIndex = isSelected ? "30" : "12";
+        mk.getElement().style.zIndex = isSelected ? "40" : "14";
         markersRef.current.push(mk);
       } else {
         const color =
           t.severity === "RED"
             ? "#dc2626"
             : t.severity === "AMBER"
-            ? "#d97706"
+            ? "#f59e0b"
             : t.severity === "GREEN"
-            ? "#059669"
+            ? "#047857"
             : t.severity === "BLACK"
             ? "#3f3f46"
-            : "#0284c7";
+            : "#0369a1";
+        const textColor = t.severity === "AMBER" ? "#0b0e14" : "#ffffff";
         const el = document.createElement("div");
-        el.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:${isSelected ? "5px 10px" : "4px 8px"};border-radius:999px;background:${color};color:#fff;font-family:var(--font-mono),monospace;font-size:11px;font-weight:600;box-shadow:0 8px 22px ${color}66,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.85);white-space:nowrap;cursor:pointer;`;
+        el.setAttribute("role", "button");
+        el.setAttribute("tabIndex", "0");
+        el.setAttribute(
+          "aria-label",
+          `Select tag ${t.id}, ${t.severity.toLowerCase()}, ${t.stage}`
+        );
+        el.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:${isSelected ? "5px 10px" : "4px 8px"};border-radius:999px;background:${color};color:${textColor};font-family:var(--font-mono),monospace;font-size:11px;font-weight:600;box-shadow:0 8px 22px ${color}66,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.85);white-space:nowrap;cursor:pointer;outline:none;`;
         const rIcon = document.createElement("span");
         rIcon.innerHTML = buildIconSvg("patient");
         rIcon.style.display = "inline-flex";
@@ -450,9 +494,16 @@ export function OpsMap({
           e.stopPropagation();
           onSelectTagRef.current?.(t.id);
         });
-        markersRef.current.push(
-          new maplibregl.Marker({ element: el }).setLngLat([t.lng, t.lat]).addTo(map)
-        );
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            onSelectTagRef.current?.(t.id);
+          }
+        });
+        const mk = new maplibregl.Marker({ element: el }).setLngLat([t.lng, t.lat]).addTo(map);
+        mk.getElement().style.zIndex = isSelected ? "40" : "14";
+        markersRef.current.push(mk);
       }
     });
 
@@ -468,7 +519,7 @@ export function OpsMap({
         : isAccepted
         ? "#047857"
         : isRec
-        ? "#0284c7"
+        ? "#0369a1"
         : darkMode
         ? "#181d27"
         : "#0f172a";
@@ -650,9 +701,10 @@ export function OpsMap({
             ? { top: 110, bottom: 155, left: 265, right: 365 }
             : { top: 56, bottom: 64, left: 40, right: 40 },
           maxZoom: 14.2,
+          pitch: 0,
+          bearing: 0,
           duration: 650,
         });
-        map.easeTo({ pitch: 0, bearing: 0, duration: 550, essential: true });
       }
     }
     return () => {
