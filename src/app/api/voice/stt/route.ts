@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { enforceRateLimit, secureJson } from "@/lib/security/rate-limit";
 import { sanitizeUserText } from "@/lib/security/safety-guards";
 import { SARVAM_KEYTERMS } from "@/lib/sanjay-types";
+import { SARVAM_STT_ALLOWED_CODES } from "@/lib/sarvam-languages";
 
 export const preferredRegion = "bom1";
 export const maxDuration = 20;
@@ -42,8 +43,7 @@ export async function POST(req: NextRequest) {
     const incoming = await req.formData();
     const file = incoming.get("file");
     const langHintRaw = String(incoming.get("language_code") ?? "").trim();
-    const allowedLangHints = new Set(["hi-IN", "en-IN", "bn-IN", "ta-IN", "te-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "pa-IN", "od-IN", "unknown"]);
-    const langHint = allowedLangHints.has(langHintRaw) ? langHintRaw : "unknown";
+    const langHint = SARVAM_STT_ALLOWED_CODES.has(langHintRaw) ? langHintRaw : "unknown";
 
     if (!file || !(file instanceof Blob)) {
       return secureJson({ error: "Missing audio file" }, { status: 400 });

@@ -43,6 +43,8 @@ export async function GET() {
         configured: sarvamKey,
         sttModel: "saaras:v4",
         ttsModel: "bulbul:v4-flash",
+        sttLanguages: 23,
+        ttsLanguages: 11,
         mode: sarvamKey ? "live_api" : "web_speech_fallback",
       },
       supabase: {

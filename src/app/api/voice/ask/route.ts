@@ -13,6 +13,7 @@ import {
 } from "@/lib/security/safety-guards";
 import { geminiFetchWithFailover, isGeminiConfigured } from "@/lib/security/gemini-keys";
 import { BODY_ZONES, type BodyZoneId } from "@/lib/sanjay-types";
+import { getSarvamLanguage, type SarvamLangCode } from "@/lib/sarvam-languages";
 
 export const preferredRegion = "bom1";
 export const maxDuration = 30;
@@ -93,7 +94,7 @@ function detectNavigationAction(utterance: string): VoiceAction {
 
 interface AskBody {
   utterance?: string;
-  language?: "hi-IN" | "en-IN";
+  language?: SarvamLangCode | string;
   activeCase?: {
     tagId?: string;
     triage?: string | null;
@@ -296,8 +297,12 @@ export async function POST(req: NextRequest) {
     return secureJson({ engine: "deterministic", ...deterministicFallback(utterance, body) });
   }
 
+  const targetLang = getSarvamLanguage(body.language);
+  const needsOtherIndic = targetLang.code !== "en-IN" && targetLang.code !== "hi-IN";
+
   const prompt = `You are SANJAY, a calm, concise, life-safety voice agent for disaster response in Kanpur.
 Follow Cognitive Load Theory: MAX 22 words per spoken reply. Never ramble. Never invent beds, arrival times, or identities. Never diagnose internal injuries.
+Never output "ARRIVED_NULL" in evidence tags — use [STATUS · PENDING] when not arrived.
 
 Current context JSON:
 ${JSON.stringify({
@@ -308,6 +313,7 @@ ${JSON.stringify({
 })}
 
 Responder said: "${utterance}"
+Preferred reply language: ${targetLang.english} (${targetLang.native}, code ${targetLang.code})
 
 Choose ONE intent:
 - "hospital_query": asking which hospitals are open, closest, full, beds, ETA, or traffic
@@ -321,7 +327,14 @@ Return STRICT JSON:
   "intent": "hospital_query|status_check|new_person|log_observation|answer",
   "replyHi": "concise natural Hindi reply (max 22 words, Devanagari)",
   "replyEn": "concise natural English reply (max 22 words)",
-  "evidence": "short bracket tag e.g. [HOSPITALS · 4_OPEN] or [QR_PENDING]",
+  "replyLocal": "${
+    needsOtherIndic
+      ? `concise natural ${targetLang.english} reply in authentic ${targetLang.native} script (max 22 words)`
+      : targetLang.code === "hi-IN"
+      ? "same concise Hindi Devanagari reply"
+      : "same concise English reply"
+  }",
+  "evidence": "short bracket tag e.g. [HOSPITALS · 4_OPEN] or [STATUS · PENDING] or [QR_VERIFIED]",
   "observation": null OR { "bodyZone": "${BODY_ZONE_VALUES.join("|")}", "label": "short label max 80 chars", "severityFlag": "RED_FLAG|CAUTION|INFO" },
   "action": null OR { "type": "open_route|new_person|focus_hospital", "target": "optional route (/hospital|/family|/field|/tag) or hospital id" }
 }`;
@@ -351,7 +364,12 @@ Return STRICT JSON:
     const intent = allowedIntents.has(String(obj.intent)) ? String(obj.intent) : "answer";
     const replyEn = enforceNonDiagnosticLanguage(sanitizeUserText(String(obj.replyEn), 260)).text;
     const replyHi = enforceNonDiagnosticLanguage(sanitizeUserText(String(obj.replyHi || obj.replyEn), 260)).text;
-    const evidence = sanitizeUserText(String(obj.evidence || `[GEMINI · ${intent.toUpperCase()}]`), 60);
+    const fallbackLocal = targetLang.code === "hi-IN" ? replyHi : replyEn;
+    const replyLocal = enforceNonDiagnosticLanguage(
+      sanitizeUserText(String(obj.replyLocal || fallbackLocal), 260)
+    ).text;
+    const rawEvidence = sanitizeUserText(String(obj.evidence || `[GEMINI · ${intent.toUpperCase()}]`), 60);
+    const evidence = rawEvidence.replace(/ARRIVED_NULL/gi, "PENDING");
 
     let validatedObservation: z.infer<typeof ObservationSchema> | null = null;
     if (intent === "log_observation" && obj.observation) {
@@ -378,8 +396,10 @@ Return STRICT JSON:
     return secureJson({
       engine: model,
       intent,
+      language: targetLang.code,
       replyHi,
       replyEn,
+      replyLocal,
       evidence,
       observation: validatedObservation,
       action,

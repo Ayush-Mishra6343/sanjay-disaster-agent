@@ -15,9 +15,17 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowUpRight,
+  Globe,
+  Check,
 } from "lucide-react";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
 import { extractActiveRedFlags } from "@/lib/security/safety-guards";
+import {
+  SARVAM_LANGUAGES,
+  SARVAM_TTS_CODES,
+  getSarvamLanguage,
+  type SarvamLangCode,
+} from "@/lib/sarvam-languages";
 import { cn } from "@/lib/utils";
 import type { BodyZoneId } from "@/lib/sanjay-types";
 import { toast } from "sonner";
@@ -196,7 +204,21 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const [history, setHistory] = useState<VoiceTurn[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [undoSecondsLeft, setUndoSecondsLeft] = useState(0);
-  const [lang, setLang] = useState<"hi-IN" | "en-IN">("en-IN");
+  const [lang, setLang] = useState<SarvamLangCode>("en-IN");
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
+  const activeLangSpec = getSarvamLanguage(lang);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [langMenuOpen]);
 
   const listening = phase === "listening";
   const transcribing = phase === "transcribing";
@@ -348,7 +370,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   );
 
   const speakWithSarvam = useCallback(
-    async (text: string, targetLang: "hi-IN" | "en-IN") => {
+    async (text: string, targetLang: SarvamLangCode) => {
       stopSpeaking();
       const controller = new AbortController();
       ttsAbortRef.current = controller;
@@ -536,6 +558,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             intent: string;
             replyHi: string;
             replyEn: string;
+            replyLocal?: string;
             evidence: string;
             engine: string;
             observation?: {
@@ -585,7 +608,12 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
             router.push(data.action.target);
           }
 
-          const replyText = activeLang === "hi-IN" ? data.replyHi : data.replyEn;
+          const replyText =
+            activeLang === "en-IN"
+              ? data.replyEn
+              : activeLang === "hi-IN"
+              ? data.replyHi
+              : data.replyLocal || data.replyHi || data.replyEn;
           const isAlert =
             data.intent === "deterioration" ||
             data.evidence.toUpperCase().includes("ALERT_V") ||
@@ -742,6 +770,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       });
       const data = (await res.json().catch(() => ({}))) as {
         transcript?: string;
+        languageCode?: string;
         configured?: boolean;
         note?: string;
         error?: string;
@@ -760,6 +789,15 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         setPhase("idle");
         toast.info(data.note || "Add SARVAM_API_KEY for live speech.");
         return;
+      }
+      // Auto-mirror responder's spoken Indian language across all 11 Sarvam TTS languages!
+      const detected = data.languageCode;
+      if (detected && SARVAM_TTS_CODES.has(detected) && detected !== langRef.current) {
+        const nextLang = detected as SarvamLangCode;
+        const spec = getSarvamLanguage(nextLang);
+        langRef.current = nextLang;
+        setLang(nextLang);
+        toast.info(`Detected ${spec.native} (${spec.english}) — replying in ${spec.english}.`);
       }
       const clean = (data.transcript ?? "").trim();
       if (clean) {
@@ -1021,9 +1059,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       ? `Checking records…${elapsedSec > 0 ? ` ${elapsedSec}s` : ""}`
       : phase === "speaking"
       ? "Speaking…"
-      : lang === "hi-IN"
-      ? "पूछें: “कौन सा अस्पताल खाली है?”"
-      : "Ask: “Which hospital is open?”";
+      : activeLangSpec.placeholder;
 
   return (
     <div
@@ -1284,15 +1320,82 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           </span>
         )}
 
-        <button
-          type="button"
-          onClick={() => setLang((l) => (l === "hi-IN" ? "en-IN" : "hi-IN"))}
-          aria-label="Toggle Hindi or English"
-          title={lang === "en-IN" ? "Switch replies to Hindi (HI)" : "Switch replies to English (EN)"}
-          className="h-8 px-2.5 rounded-lg text-[11px] font-mono-nums font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
-        >
-          {lang === "hi-IN" ? "HI" : "EN"}
-        </button>
+        <div ref={langMenuRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setLangMenuOpen((v) => !v)}
+            aria-label="Select voice language (11 Indian languages)"
+            aria-expanded={langMenuOpen}
+            title={`Sarvam Multilingual (${activeLangSpec.english} · ${activeLangSpec.native}) — 23 STT · 11 TTS`}
+            className="h-8 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] font-mono-nums font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Globe className="h-3.5 w-3.5 text-[var(--accent-ops)]" strokeWidth={1.75} />
+            <span>{activeLangSpec.short}</span>
+          </button>
+
+          <AnimatePresence>
+            {langMenuOpen && (
+              <motion.div
+                role="menu"
+                aria-label="Sarvam 11 Indian languages"
+                initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                transition={{ duration: 0.14 }}
+                className="absolute right-0 bottom-11 z-50 w-[290px] rounded-2xl p-2 bg-[var(--bg-surface-elevated)]/96 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)]"
+              >
+                <div className="flex items-center justify-between px-2 py-1.5 mb-1 border-b border-[var(--border-hairline)]">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Sarvam Multilingual
+                  </span>
+                  <span className="rounded-full bg-[var(--accent-ops-soft)] px-2 py-0.5 text-[9px] font-mono-nums font-semibold text-[var(--accent-ops)]">
+                    23 STT · 11 TTS
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {SARVAM_LANGUAGES.map((item) => {
+                    const selected = item.code === lang;
+                    return (
+                      <button
+                        key={item.code}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setLang(item.code);
+                          langRef.current = item.code;
+                          setLangMenuOpen(false);
+                          toast.success(`${item.native} (${item.english}) active`);
+                        }}
+                        className={cn(
+                          "flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-left transition-colors cursor-pointer",
+                          selected
+                            ? "bg-[var(--accent-ops-soft)] text-[var(--text-primary)]"
+                            : "hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                        )}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-xs font-medium leading-tight truncate">
+                            {item.native}
+                          </span>
+                          <span className="block text-[9px] text-[var(--text-muted)] leading-tight">
+                            {item.english}
+                          </span>
+                        </span>
+                        {selected && (
+                          <Check className="h-3.5 w-3.5 text-[var(--accent-ops)] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="px-2 pt-2 pb-1 text-[9px] text-[var(--text-muted)] leading-snug">
+                  Speak in any Indian language — saaras:v4 auto-detects and replies in your language.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         <button
           type="button"
@@ -1305,31 +1408,31 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         </button>
       </div>
 
-      {/* Bilingual first-impression example prompts */}
-      <div className="hidden sm:flex items-center justify-center gap-3.5 text-[11px] text-[var(--text-muted)]">
+      {/* Multilingual live example prompts synced to selected Indian language */}
+      <div className="hidden sm:flex items-center justify-center gap-3 text-[11px] text-[var(--text-muted)] max-w-full overflow-hidden">
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handleUtterance("Which hospital is open?")}
-          className="hover:text-[var(--text-primary)] transition-colors disabled:opacity-45 cursor-pointer"
+          onClick={() => void handleUtterance(activeLangSpec.hospitalPrompt)}
+          className="hover:text-[var(--text-primary)] transition-colors disabled:opacity-45 cursor-pointer truncate max-w-[230px]"
         >
-          “Which hospital is open?”
+          “{activeLangSpec.hospitalPrompt}”
         </button>
         <span aria-hidden="true">·</span>
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handleUtterance("Did SJ-042 arrive?")}
-          className="hover:text-[var(--text-primary)] transition-colors disabled:opacity-45 cursor-pointer"
+          onClick={() => void handleUtterance(activeLangSpec.statusPrompt)}
+          className="hover:text-[var(--text-primary)] transition-colors disabled:opacity-45 cursor-pointer truncate max-w-[220px]"
         >
-          “Did SJ-042 arrive?”
+          “{activeLangSpec.statusPrompt}”
         </button>
         <span aria-hidden="true">·</span>
         <button
           type="button"
           disabled={busy}
           onClick={() => void handleUtterance("दो बार उल्टी हुई है, सिर पर चोट थी")}
-          className="text-[var(--triage-red)] hover:underline transition-colors disabled:opacity-45 cursor-pointer"
+          className="text-[var(--triage-red)] hover:underline transition-colors disabled:opacity-45 cursor-pointer shrink-0"
         >
           “दो बार उल्टी हुई है”
         </button>

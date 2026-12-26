@@ -25,7 +25,7 @@ interface HealthPayload {
   };
   services: {
     gemini: { configured: boolean; model: string; mode: string };
-    sarvam: { configured: boolean; sttModel: string; ttsModel: string; mode: string };
+    sarvam: { configured: boolean; sttModel: string; ttsModel: string; sttLanguages?: number; ttsLanguages?: number; mode: string };
     supabase: { configured: boolean; mode: string };
   };
 }
@@ -158,7 +158,7 @@ export default function SystemHealthPage() {
               {
                 name: "Sarvam AI (Multilingual STT + TTS)",
                 configured: health.services.sarvam.configured,
-                detail: `${health.services.sarvam.sttModel} (codemix + keyterms) · ${health.services.sarvam.ttsModel}`,
+                detail: `${health.services.sarvam.sttModel} (${health.services.sarvam.sttLanguages ?? 23} STT · codemix) · ${health.services.sarvam.ttsModel} (${health.services.sarvam.ttsLanguages ?? 11} TTS Indian languages)`,
                 env: "SARVAM_API_KEY",
               },
               {

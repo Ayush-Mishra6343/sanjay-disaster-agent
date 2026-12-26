@@ -5,28 +5,10 @@ import {
   secureJson,
 } from "@/lib/security/rate-limit";
 import { sanitizeUserText } from "@/lib/security/safety-guards";
+import { getSarvamLanguage, SARVAM_TTS_CODES } from "@/lib/sarvam-languages";
 
 export const preferredRegion = "bom1";
 export const maxDuration = 20;
-
-const SUPPORTED_LANGS = new Set([
-  "hi-IN",
-  "en-IN",
-  "bn-IN",
-  "ta-IN",
-  "te-IN",
-  "gu-IN",
-  "kn-IN",
-  "ml-IN",
-  "mr-IN",
-  "pa-IN",
-  "od-IN",
-]);
-
-const DEFAULT_SPEAKER: Record<string, string> = {
-  "hi-IN": "kavya_hi_conversational",
-  "en-IN": "simran_en_customer",
-};
 
 const ALLOWED_SPEAKERS = new Set([
   "kavya_hi_conversational",
@@ -65,13 +47,13 @@ export async function POST(req: NextRequest) {
     if (!cleanText) {
       return secureJson({ error: "Missing text" }, { status: 400 });
     }
-    const lang = SUPPORTED_LANGS.has(body.data.language_code ?? "")
+    const lang = SARVAM_TTS_CODES.has(body.data.language_code ?? "")
       ? body.data.language_code!
       : "hi-IN";
     const requestedSpeaker = body.data.speaker ?? "";
     const resolvedSpeaker = ALLOWED_SPEAKERS.has(requestedSpeaker)
       ? requestedSpeaker
-      : DEFAULT_SPEAKER[lang] || "kavya_hi_conversational";
+      : getSarvamLanguage(lang).speaker;
 
     let lastStatus = 502;
     for (const apiKey of keys) {
