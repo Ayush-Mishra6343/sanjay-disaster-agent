@@ -2,7 +2,8 @@
 
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl from "maplibre-gl";
-import type { Hospital, LocationState } from "@/lib/sanjay-types";
+import type { Hospital, LocationState, RescueCase } from "@/lib/sanjay-types";
+import { effectiveEta } from "@/lib/sanjay-store";
 import {
   KANPUR_CENTER,
   KANPUR_MAX_BOUNDS,
@@ -22,6 +23,39 @@ export interface MapTagMarker {
   etaLabel: string;
   accuracyM?: number;
   urgent?: boolean;
+}
+
+export function mapTagForCase(patient: RescueCase, hospitals: Hospital[]): MapTagMarker {
+  const hospital = hospitals.find(
+    (candidate) => candidate.id === (patient.assignedHospitalId ?? patient.recommendedHospitalId)
+  );
+  const stage = {
+    CAPTURED: "At scene",
+    HOSPITAL_QUERYING: "Checking hospitals",
+    HOSPITAL_DECLINED: "Awaiting reroute",
+    ALERT_SENT: "Awaiting acceptance",
+    ACCEPTED: "On the way",
+    DETERIORATION_UPDATE: "ER acknowledgement required",
+    RE_ACKNOWLEDGED: "On the way",
+    ARRIVED_QR_VERIFIED: "At hospital",
+  }[patient.status];
+
+  return {
+    id: patient.tagId,
+    label: patient.tagId,
+    landmark: patient.location.landmark,
+    lat: patient.location.lat,
+    lng: patient.location.lng,
+    severity: patient.triage ?? "UNTRIAGED",
+    stage,
+    etaLabel: hospital
+      ? hospital.trafficStatus === "BLOCKED"
+        ? "Blk"
+        : effectiveEta(hospital) + "m"
+      : "-",
+    accuracyM: patient.location.accuracyM,
+    urgent: patient.requiresFreshAck || (patient.triage === "RED" && patient.status === "CAPTURED"),
+  };
 }
 
 interface OpsMapProps {

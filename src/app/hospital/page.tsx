@@ -14,8 +14,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { QrScanner } from "@/components/qr-scanner";
 import { BodyMap } from "@/components/body-map";
-import { OpsMap } from "@/components/ops-map";
-import { ProvenanceBadge } from "@/components/status-badges";
+import { OpsMap, mapTagForCase } from "@/components/ops-map";
+import { CaseStatusBadge, ProvenanceBadge } from "@/components/status-badges";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
 import type { BodyZoneId, Hospital, TrafficStatus } from "@/lib/sanjay-types";
 import { cn } from "@/lib/utils";
@@ -78,7 +78,17 @@ export default function SpatialHospitalErPage() {
 
   const assignedHosp = hospitals.find((h) => h.id === activeCase.assignedHospitalId);
   const recommendedHosp = hospitals.find((h) => h.id === activeCase.recommendedHospitalId);
-  const metroHosp = hospitals.find((h) => h.id === "hosp-metro");
+  const canDeclineMadhuraj =
+    assignedHosp?.id === "hosp-metro" &&
+    assignedHosp.status !== "DECLINED" &&
+    activeCase.status === "ALERT_SENT";
+  const canAcceptAssignedHospital =
+    assignedHosp &&
+    activeCase.status === "ALERT_SENT" &&
+    assignedHosp.status !== "DECLINED" &&
+    !assignedHosp.icuFull &&
+    assignedHosp.traumaBeds > 0 &&
+    assignedHosp.trafficStatus !== "BLOCKED";
 
   const sortedHospitals = useMemo<Hospital[]>(() => {
     return [...hospitals].sort((a, b) => {
@@ -188,9 +198,8 @@ export default function SpatialHospitalErPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {metroHosp &&
-              metroHosp.status !== "DECLINED" &&
-              activeCase.status !== "ARRIVED_QR_VERIFIED" && (
+            <CaseStatusBadge status={activeCase.status} />
+            {canDeclineMadhuraj && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -205,15 +214,12 @@ export default function SpatialHospitalErPage() {
                 Approve Reroute → {recommendedHosp.shortName}
               </Button>
             )}
-            {activeCase.assignedHospitalId &&
-              activeCase.status !== "ACCEPTED" &&
-              activeCase.status !== "RE_ACKNOWLEDGED" &&
-              activeCase.status !== "ARRIVED_QR_VERIFIED" && (
+            {canAcceptAssignedHospital && (
                 <Button
                   variant="confirm"
                   size="sm"
                   className="rounded-lg"
-                  onClick={() => hospitalAccept(activeCase.assignedHospitalId!)}
+                  onClick={() => hospitalAccept(assignedHosp.id)}
                 >
                   Accept Request
                 </Button>
@@ -226,6 +232,7 @@ export default function SpatialHospitalErPage() {
           <div className="lg:col-span-5 h-[260px] rounded-xl overflow-hidden border border-[var(--border-hairline)]">
             <OpsMap
               tagId={activeCase.tagId}
+              allTags={[mapTagForCase(activeCase, hospitals)]}
               location={activeCase.location}
               hospitals={hospitals}
               assignedHospitalId={activeCase.assignedHospitalId}
@@ -319,7 +326,10 @@ export default function SpatialHospitalErPage() {
                         {etaDisplay}
                       </span>
 
-                      {!isAssigned && !isUnavailable && activeCase.status !== "ARRIVED_QR_VERIFIED" && (
+                      {!isAssigned &&
+                        !isUnavailable &&
+                        activeCase.status !== "HOSPITAL_DECLINED" &&
+                        activeCase.status !== "ARRIVED_QR_VERIFIED" && (
                         <Button
                           size="sm"
                           variant={isRec ? "default" : "outline"}

@@ -14,7 +14,7 @@ import {
   Plus,
   Users,
 } from "lucide-react";
-import { OpsMap, type MapTagMarker, type MapViewMode } from "@/components/ops-map";
+import { OpsMap, mapTagForCase, type MapViewMode } from "@/components/ops-map";
 import { VoiceBar } from "@/components/voice-bar";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
 import type { AgentTrace, Hospital as HospitalRecord, TrafficStatus } from "@/lib/sanjay-types";
@@ -22,7 +22,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const TRACE_STEP_LABELS: Record<AgentTrace["stepType"], string> = {
-  GPS_LOCK: "GPS locked",
+  GPS_LOCK: "Location recorded",
   VISION_EXTRACT: "Photo scanned",
   HOSPITAL_SCORE: "Hospitals ranked",
   REROUTE: "Reroute proposed",
@@ -87,40 +87,7 @@ export default function SpatialCommandHome() {
   const [mapMode, setMapMode] = useState<MapViewMode>("overview");
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
-  const mapTags: MapTagMarker[] = cases.map((c) => {
-    const h = hospitals.find((x) => x.id === (c.assignedHospitalId || c.recommendedHospitalId));
-    return {
-      id: c.tagId,
-      label: c.tagId,
-      landmark: c.location.landmark,
-      lat: c.location.lat,
-      lng: c.location.lng,
-      severity:
-        c.triage === "GREEN"
-          ? "GREEN"
-          : c.triage === "AMBER"
-          ? "AMBER"
-          : c.triage === "BLACK"
-          ? "BLACK"
-          : c.triage === "RED"
-          ? "RED"
-          : "UNTRIAGED",
-      stage:
-        c.status === "ARRIVED_QR_VERIFIED"
-          ? "At hospital"
-          : c.status === "ACCEPTED" || c.status === "RE_ACKNOWLEDGED"
-          ? "On the way"
-          : c.status === "DETERIORATION_UPDATE"
-          ? "Worsened"
-          : "At scene",
-      etaLabel: h ? (h.trafficStatus === "BLOCKED" ? "Blk" : `${effectiveEta(h)}m`) : "—",
-      accuracyM: c.location.accuracyM,
-      urgent:
-        c.requiresFreshAck ||
-        c.status === "DETERIORATION_UPDATE" ||
-        (c.triage === "RED" && c.status === "CAPTURED"),
-    };
-  });
+  const mapTags = cases.map((patient) => mapTagForCase(patient, hospitals));
   const sortedHospitals = useMemo<HospitalRecord[]>(() => {
     return [...hospitals].sort((a, b) => {
       const aBlocked =
@@ -250,7 +217,7 @@ export default function SpatialCommandHome() {
             [
               { id: "overview", label: "All Tags (3D)", mobile: "3D" },
               { id: "focus", label: `Track ${focusedTagId}`, mobile: "Track" },
-              { id: "flat", label: "2D Flat", mobile: "2D" },
+              { id: "flat", label: "2D View", mobile: "2D" },
             ] as const
           ).map((m) => {
             const active = mapMode === m.id;
@@ -553,7 +520,9 @@ export default function SpatialCommandHome() {
                       )}
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                      {TRACE_STEP_LABELS[tr.stepType] ?? tr.stepType}
+                      {tr.stepType === "GPS_LOCK" && /\bdemo\b/i.test(tr.evidenceRef ?? "")
+                        ? "Demo location assigned"
+                        : TRACE_STEP_LABELS[tr.stepType]}
                     </span>
                     <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
                       {tr.timestamp}

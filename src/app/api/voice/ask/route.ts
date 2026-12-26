@@ -123,6 +123,45 @@ interface AskBody {
   }[];
 }
 
+function isArrivalQuestion(text: string) {
+  return /पहु(?:ँ|ं)?च|\b(?:arriv(?:e[ds]?|ing|al)|reach(?:ed|es)?|status)\b/iu.test(text);
+}
+
+function arrivalStatusReply(c: NonNullable<AskBody["activeCase"]>, utterance: string) {
+  const requestedTag = utterance.match(/\bSJ-\d+\b/i)?.[0].toUpperCase();
+  if (requestedTag && requestedTag !== c.tagId?.toUpperCase()) {
+    return {
+      intent: "status_check",
+      replyHi: `अस्पताल पहुँचने की स्थिति देखने के लिए ${requestedTag} चुनें।`,
+      replyEn: `Select ${requestedTag} to check its hospital arrival status.`,
+      evidence: "[STATUS · SELECT_CASE]",
+      observation: null,
+      action: null as VoiceAction,
+    };
+  }
+  const status = c.status ?? "CAPTURED";
+  const arrived = status === "ARRIVED_QR_VERIFIED" && c.arrivedHospital && c.arrivedAt;
+  const accepted = (status === "ACCEPTED" || status === "RE_ACKNOWLEDGED") && c.assignedHospital;
+  return {
+    intent: "status_check",
+    replyHi: arrived
+      ? `हाँ। ${c.arrivedHospital} ने ${c.arrivedAt} पर क्यूआर स्कैन से पहुँचने की पुष्टि की।`
+      : accepted
+        ? "अभी नहीं। अस्पताल ने अनुरोध स्वीकार किया है। पहुँचने की क्यूआर पुष्टि अभी बाकी है।"
+        : "अस्पताल पहुँचने की क्यूआर पुष्टि अभी बाकी है।",
+    replyEn: arrived
+      ? `${c.arrivedHospital} verified arrival of ${c.tagId ?? "the patient"} by QR at ${c.arrivedAt}.`
+      : accepted
+        ? `${c.assignedHospital} accepted the request. QR arrival confirmation is still pending.`
+        : "QR arrival confirmation is still pending.",
+    evidence: arrived
+      ? "[STATUS · ARRIVED_QR_VERIFIED]"
+      : `[STATUS · ${status === "ARRIVED_QR_VERIFIED" ? "PENDING" : status}]`,
+    observation: null,
+    action: null as VoiceAction,
+  };
+}
+
 function deterministicFallback(utterance: string, body: AskBody) {
   const lower = utterance.toLowerCase();
   const c = body.activeCase ?? {};
@@ -164,31 +203,8 @@ function deterministicFallback(utterance: string, body: AskBody) {
     };
   }
 
-  // Prioritize arrival/status checks even when "hospital" also appears (e.g. "Has patient arrived at hospital?")
-  if (
-    lower.includes("पहुँच") ||
-    /\barriv(?:e|ed|al)\b/.test(lower) ||
-    lower.includes("reached") ||
-    lower.includes("status")
-  ) {
-    if (c.status === "ARRIVED_QR_VERIFIED") {
-      return {
-        intent: "status_check",
-        replyHi: `Confirmed: ${c.arrivedHospital ?? "अस्पताल"} ने ${c.arrivedAt ?? "अभी"} बजे क्यूआर से पुष्टि की।`,
-        replyEn: `Confirmed: ${c.arrivedHospital ?? "Hospital"} verified arrival of ${c.tagId ?? "tag"} via QR at ${c.arrivedAt ?? "now"}.`,
-        evidence: `[QR_VERIFIED]`,
-        observation: null,
-        action: null as VoiceAction,
-      };
-    }
-    return {
-      intent: "status_check",
-      replyHi: `अभी नहीं। ${c.tagId ?? "केस"} अभी ${c.assignedHospital ? `${c.assignedHospital} की ओर है` : "घटनास्थल पर है"}। क्यूआर पुष्टि बाकी है।`,
-      replyEn: `Not yet. ${c.tagId ?? "Case"} is ${c.assignedHospital ? `assigned to ${c.assignedHospital}` : "at scene"}. QR confirmation is still pending.`,
-      evidence: `[STATUS · ${c.status ?? "CAPTURED"}]`,
-      observation: null,
-      action: null as VoiceAction,
-    };
+  if (isArrivalQuestion(lower)) {
+    return arrivalStatusReply(c, utterance);
   }
 
   if (
@@ -232,24 +248,7 @@ function deterministicFallback(utterance: string, body: AskBody) {
   }
 
   if (lower.includes("कहाँ") || lower.includes("where")) {
-    if (c.status === "ARRIVED_QR_VERIFIED") {
-      return {
-        intent: "status_check",
-        replyHi: `Confirmed: ${c.arrivedHospital ?? "अस्पताल"} ने ${c.arrivedAt ?? "अभी"} बजे क्यूआर से पुष्टि की।`,
-        replyEn: `Confirmed: ${c.arrivedHospital ?? "Hospital"} verified arrival of ${c.tagId ?? "tag"} via QR at ${c.arrivedAt ?? "now"}.`,
-        evidence: `[QR_VERIFIED]`,
-        observation: null,
-        action: null as VoiceAction,
-      };
-    }
-    return {
-      intent: "status_check",
-      replyHi: `अभी नहीं। ${c.tagId ?? "केस"} अभी ${c.assignedHospital ? `${c.assignedHospital} की ओर है` : "घटनास्थल पर है"}। क्यूआर पुष्टि बाकी है।`,
-      replyEn: `Not yet. ${c.tagId ?? "Case"} is ${c.assignedHospital ? `assigned to ${c.assignedHospital}` : "at scene"}. QR confirmation is still pending.`,
-      evidence: `[STATUS · ${c.status ?? "CAPTURED"}]`,
-      observation: null,
-      action: null as VoiceAction,
-    };
+    return arrivalStatusReply(c, utterance);
   }
 
   return {
@@ -299,6 +298,9 @@ export async function POST(req: NextRequest) {
 
   const targetLang = getSarvamLanguage(body.language);
   const needsOtherIndic = targetLang.code !== "en-IN" && targetLang.code !== "hi-IN";
+  if (!needsOtherIndic && isArrivalQuestion(utterance) && !detectNavigationAction(utterance)) {
+    return secureJson({ engine: "deterministic", ...arrivalStatusReply(body.activeCase ?? {}, utterance) });
+  }
 
   const prompt = `You are SANJAY, a calm, concise, life-safety voice agent for disaster response in Kanpur.
 Follow Cognitive Load Theory: MAX 22 words per spoken reply. Never ramble. Never invent beds, arrival times, or identities. Never diagnose internal injuries.
@@ -362,6 +364,9 @@ Return STRICT JSON:
 
     const allowedIntents = new Set(["hospital_query", "status_check", "new_person", "log_observation", "answer"]);
     const intent = allowedIntents.has(String(obj.intent)) ? String(obj.intent) : "answer";
+    if (intent === "status_check" && !needsOtherIndic) {
+      return secureJson({ engine: "deterministic", ...arrivalStatusReply(body.activeCase ?? {}, utterance) });
+    }
     const replyEn = enforceNonDiagnosticLanguage(sanitizeUserText(String(obj.replyEn), 260)).text;
     const replyHi = enforceNonDiagnosticLanguage(sanitizeUserText(String(obj.replyHi || obj.replyEn), 260)).text;
     const fallbackLocal = targetLang.code === "hi-IN" ? replyHi : replyEn;

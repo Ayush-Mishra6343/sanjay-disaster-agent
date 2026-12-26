@@ -262,11 +262,10 @@ export default function FamilyReunificationPage() {
           </div>
 
           <div className="flex flex-wrap gap-2 pt-1 text-xs">
-            {[
-              "bird tattoo black watch",
-              "green kurta silver bangle",
-              "scar eyebrow white t-shirt",
-            ].map((sample) => (
+            {(isHi
+              ? ["पक्षी का टैटू काली घड़ी", "हरे रंग का कुर्ता चाँदी की चूड़ी", "भौं पर निशान सफेद टी-शर्ट"]
+              : ["bird tattoo black watch", "green kurta silver bangle", "scar eyebrow white t-shirt"]
+            ).map((sample) => (
               <button
                 key={sample}
                 type="button"

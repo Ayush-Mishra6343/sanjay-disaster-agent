@@ -364,7 +364,7 @@ export function BodyMap({
               </span>
               <span className="text-[var(--text-muted)]">·</span>
               <span className="font-mono-nums text-[var(--text-secondary)]">
-                {activeZoneSummary.obsCount} wound{activeZoneSummary.obsCount === 1 ? "" : "s"}
+                {activeZoneSummary.obsCount} observation{activeZoneSummary.obsCount === 1 ? "" : "s"}
               </span>
               {activeZoneSummary.idCount > 0 && (
                 <>

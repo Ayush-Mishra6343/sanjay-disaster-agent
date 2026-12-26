@@ -500,6 +500,7 @@ interface SanjayContextValue extends PersistedState {
   ) => void;
   logIdVaultAccess: (actorRole: string, actorName: string, reason: string) => void;
   sendPreAlert: (hospitalId?: string) => void;
+  stageMadhurajDemoRequest: () => void;
   hospitalDecline: (hospitalId: string, reason: string) => void;
   cycleHospitalTraffic: (hospitalId: string, nextStatus?: TrafficStatus) => void;
   approveReroute: () => void;
@@ -1391,7 +1392,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sendPreAlert = useCallback(
-    (hospitalId?: string) => {
+    (hospitalId?: string, simulateMadhurajRequest = false) => {
       const current = stateRef.current;
       const curCase =
         current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
@@ -1415,12 +1416,23 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         pickBestHospital(current.hospitals, current.cases)?.id ||
         "";
       const hosp = current.hospitals.find((h) => h.id === targetId);
+      const isOffline =
+        current.simulateOffline || (typeof navigator !== "undefined" && !navigator.onLine);
+      if (
+        simulateMadhurajRequest &&
+        (targetId !== "hosp-metro" ||
+          curCase.status !== "CAPTURED" ||
+          curCase.location.source !== "DEMO_LOCATION" ||
+          isOffline)
+      ) {
+        toast.warning("Start the simulated Madhuraj request from a new demo case while online.");
+        return;
+      }
       if (
         !targetId ||
         !hosp ||
         hosp.status === "DECLINED" ||
-        hosp.icuFull ||
-        hosp.traumaBeds <= 0 ||
+        (!simulateMadhurajRequest && (hosp.icuFull || hosp.traumaBeds <= 0)) ||
         hosp.trafficStatus === "BLOCKED"
       ) {
         const reason = !hosp
@@ -1437,8 +1449,6 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       }
       const eta = effectiveEta(hosp);
 
-      const isOffline =
-        current.simulateOffline || (typeof navigator !== "undefined" && !navigator.onLine);
       if (isOffline) {
         setState((prev) => ({
           ...prev,
@@ -1477,7 +1487,9 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                     {
                       id: uid("tr"),
                       stepType: "ALERT_V1",
-                      summary: `Sent Pre-Alert v${c.alertVersion} to ${hosp.name}`,
+                      summary: simulateMadhurajRequest
+                        ? `Demo request staged at ${hosp.name}; awaiting simulated response`
+                        : `Sent Pre-Alert v${c.alertVersion} to ${hosp.name}`,
                       evidenceRef: `[ETA ${eta}m · ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
                       reasoning:
                         "Escalated for emergency medic review. Vision/voice inputs remain drafts until clinician confirmation.",
@@ -1489,10 +1501,18 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           prev
         ),
       }));
-      toast.info(`Alert v${curCase.alertVersion} sent to ${hosp.shortName} (${eta}m)`);
+      toast.info(
+        simulateMadhurajRequest
+          ? "Demo request staged at Madhuraj. Open Hospitals to simulate the decline."
+          : `Alert v${curCase.alertVersion} sent to ${hosp.shortName} (${eta}m)`
+      );
     },
     [updateActiveCase]
   );
+
+  const stageMadhurajDemoRequest = useCallback(() => {
+    sendPreAlert("hosp-metro", true);
+  }, [sendPreAlert]);
 
   const runAgentBackend = useCallback(
     async (
@@ -1788,6 +1808,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     }
     if (curCase.status === "ARRIVED_QR_VERIFIED") {
       toast.warning(`ALREADY ARRIVED: ${curCase.tagId} is already QR-verified.`);
+      return;
+    }
+    if (curCase.status === "HOSPITAL_DECLINED") {
+      toast.warning("Approve the reroute before the receiving hospital accepts the request.");
       return;
     }
     const hosp = current.hospitals.find((h) => h.id === hospitalId);
@@ -2340,6 +2364,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         applyVisionCapture,
         logIdVaultAccess,
         sendPreAlert,
+        stageMadhurajDemoRequest,
         hospitalDecline,
         cycleHospitalTraffic,
         approveReroute,

@@ -243,7 +243,29 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const ttsAbortRef = useRef<AbortController | null>(null);
   const stopFiredRef = useRef(false);
   const langRef = useRef(lang);
-  langRef.current = lang;
+
+  const selectLanguage = useCallback((code: SarvamLangCode) => {
+    langRef.current = code;
+    setLang(code);
+    try {
+      window.localStorage.setItem("sanjay-voice-language", code);
+    } catch {
+      // Keep the selection for this control when storage is unavailable.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem("sanjay-voice-language");
+      if (stored && SARVAM_TTS_CODES.has(stored)) {
+        const code = getSarvamLanguage(stored).code;
+        langRef.current = code;
+        setLang(code);
+      }
+    } catch {
+      // Use the default language when storage is unavailable.
+    }
+  }, []);
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -451,7 +473,10 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       const trimmed = text.trim();
       if (!trimmed || busyRef.current) return;
       const capturedTagId = activeCase.tagId;
-      const activeLang = langRef.current;
+      const activeLang =
+        langRef.current === "en-IN" && /(?:क्या|अस्पताल|पहुँच|पहुंच|उल्टी)/u.test(trimmed)
+          ? "hi-IN"
+          : langRef.current;
       setPhase("checking");
       setTranscript(trimmed);
       stopSpeaking();
@@ -795,8 +820,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       if (detected && SARVAM_TTS_CODES.has(detected) && detected !== langRef.current) {
         const nextLang = detected as SarvamLangCode;
         const spec = getSarvamLanguage(nextLang);
-        langRef.current = nextLang;
-        setLang(nextLang);
+        selectLanguage(nextLang);
         toast.info(`Detected ${spec.native} (${spec.english}) — replying in ${spec.english}.`);
       }
       const clean = (data.transcript ?? "").trim();
@@ -1362,8 +1386,7 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
                         role="menuitemradio"
                         aria-checked={selected}
                         onClick={() => {
-                          setLang(item.code);
-                          langRef.current = item.code;
+                          selectLanguage(item.code);
                           setLangMenuOpen(false);
                           toast.success(`${item.native} (${item.english}) active`);
                         }}
@@ -1422,10 +1445,10 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handleUtterance(activeLangSpec.statusPrompt)}
+          onClick={() => void handleUtterance(activeLangSpec.statusPrompt.replace("SJ-042", activeCase.tagId))}
           className="hover:text-[var(--text-primary)] transition-colors disabled:opacity-45 cursor-pointer truncate max-w-[220px]"
         >
-          “{activeLangSpec.statusPrompt}”
+          “{activeLangSpec.statusPrompt.replace("SJ-042", activeCase.tagId)}”
         </button>
         <span aria-hidden="true">·</span>
         <button
