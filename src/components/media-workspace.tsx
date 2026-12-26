@@ -357,8 +357,18 @@ export function MediaWorkspace({
         }),
         makeThumbnail(dataUrl),
       ]);
-      const data = await res.json();
-      if (!data.configured) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(
+          res.status === 429
+            ? "Gemini Vision quota busy (HTTP 429) — please retry in a few seconds."
+            : data?.error
+            ? `${data.error} (HTTP ${res.status})`
+            : `Vision analysis failed (HTTP ${res.status})`
+        );
+        return;
+      }
+      if (data.configured === false) {
         toast.info(data.note || "Add GEMINI_API_KEY in .env.local for live Vision extraction");
         return;
       }

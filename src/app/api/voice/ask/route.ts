@@ -311,7 +311,7 @@ Return STRICT JSON:
         generationConfig: { responseMimeType: "application/json", temperature: 0.15 },
       },
       12_000,
-      3
+      13
     );
     if (!upstream || !upstream.ok) {
       return secureJson({ engine: "deterministic", ...deterministicFallback(utterance, body) });

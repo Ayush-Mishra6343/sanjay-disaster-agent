@@ -900,9 +900,7 @@ export default function SpatialFieldStudio() {
         </div>
       </div>
 
-      <p className="hidden sm:block text-center text-[11px] text-[var(--text-muted)] px-4 pb-2">
-        Tap <strong className="text-[var(--text-primary)]">New Person</strong> for another casualty — every tag pins live onto the Kanpur 3D map and becomes searchable on Family Help Desk.
-      </p>
+      {/* Sticky Voice Command Capsule */}
       <div className="fixed bottom-[76px] sm:sticky sm:bottom-4 inset-x-0 z-30 flex justify-center px-3 sm:px-4 pb-0 sm:pb-4 pointer-events-none">
         <div className="pointer-events-auto w-full flex justify-center">
           <VoiceBar floating />

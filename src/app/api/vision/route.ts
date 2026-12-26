@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
         },
       },
       25_000,
-      4
+      13
     );
 
     if (!upstream) {

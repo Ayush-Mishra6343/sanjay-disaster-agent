@@ -292,7 +292,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }}
             exit={{ opacity: 0, transform: "translateY(8px) scale(0.97)" }}
             transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-            className="no-print fixed left-3 bottom-20 sm:left-4 sm:bottom-4 z-40 w-[min(300px,calc(100vw-24px))] rounded-2xl bg-[var(--bg-surface-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)] p-3"
+            className="no-print fixed top-[60px] left-1/2 -translate-x-1/2 z-50 w-[min(680px,calc(100vw-24px))] rounded-2xl bg-[var(--bg-surface-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)] px-3.5 py-2.5"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
               <div className="flex items-center gap-1.5">

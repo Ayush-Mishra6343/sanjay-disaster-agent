@@ -1,10 +1,12 @@
 /**
- * Resilient round-robin Gemini API key failover helper.
+ * Resilient round-robin Gemini API key failover helper with cooldown circuit-breaker.
  * Reads GEMINI_API_KEYS (comma-separated) or single GEMINI_API_KEY.
- * Automatically skips keys returning 401/403/429/503 without leaking secrets.
+ * Automatically cools down dead/exhausted keys (401/403: 1h, 429: 2m, 5xx: 30s)
+ * without leaking raw secrets.
  */
 
 let cursor = 0;
+const cooldownUntil = new Map<string, number>();
 
 export function getGeminiKeyPool(): string[] {
   const multi = (process.env.GEMINI_API_KEYS || "")
@@ -20,20 +22,30 @@ export function isGeminiConfigured(): boolean {
   return getGeminiKeyPool().length > 0;
 }
 
+function cooldownMsForStatus(status: number): number {
+  if (status === 401 || status === 403) return 60 * 60 * 1000; // 1 hour (disabled/invalid key)
+  if (status === 429) return 2 * 60 * 1000; // 2 minutes (rate/quota limit)
+  return 30 * 1000; // 30 seconds (transient 5xx)
+}
+
 export async function geminiFetchWithFailover(
   model: string,
   payload: unknown,
   timeoutMs = 12_000,
-  maxAttempts = 4
+  maxAttempts?: number
 ): Promise<Response | null> {
   const keys = getGeminiKeyPool();
   if (keys.length === 0) return null;
 
-  const attempts = Math.min(maxAttempts, keys.length);
+  const now = Date.now();
+  const rotated = keys.map((_, i) => keys[(cursor + i) % keys.length]);
+  const healthy = rotated.filter((k) => (cooldownUntil.get(k) ?? 0) <= now);
+  const candidates = healthy.length > 0 ? healthy : rotated;
+  const limit = Math.min(maxAttempts ?? candidates.length, candidates.length);
   let lastRes: Response | null = null;
 
-  for (let i = 0; i < attempts; i++) {
-    const key = keys[(cursor + i) % keys.length];
+  for (let i = 0; i < limit; i++) {
+    const key = candidates[i];
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -49,17 +61,19 @@ export async function geminiFetchWithFailover(
       );
 
       if (res.ok) {
-        cursor = (cursor + i + 1) % keys.length;
+        cooldownUntil.delete(key);
+        const origIdx = keys.indexOf(key);
+        if (origIdx >= 0) cursor = (origIdx + 1) % keys.length;
         return res;
       }
 
       lastRes = res;
-      // Only fail over on auth/quota/overload statuses
       if (![401, 403, 429, 500, 503, 504].includes(res.status)) {
         return res;
       }
+      cooldownUntil.set(key, Date.now() + cooldownMsForStatus(res.status));
     } catch {
-      // Timeout or network hiccup -> try next key
+      cooldownUntil.set(key, Date.now() + 20_000);
     }
   }
 

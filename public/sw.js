@@ -1,5 +1,5 @@
-const CACHE_NAME = "sanjay-shell-v1";
-const APP_SHELL_ROUTES = ["/", "/capture", "/hospital", "/reunify", "/command", "/manifest.json"];
+const CACHE_NAME = "sanjay-shell-v2";
+const APP_SHELL_ROUTES = ["/", "/field", "/hospital", "/family", "/tag", "/health", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
