@@ -159,6 +159,34 @@ const TRAFFIC_CYCLE: { status: TrafficStatus; delay: number; label: string }[] =
   { status: "BLOCKED", delay: 99, label: "Road flooded / blocked" },
 ];
 
+type DispatchState = Pick<RescueCase, "status" | "priorStatus" | "requiresFreshAck" | "assignedHospitalId">;
+
+function dispatchStatus(patient: DispatchState) {
+  return patient.status === "DETERIORATION_UPDATE" ? patient.priorStatus : patient.status;
+}
+
+export function canStartHospitalAlert(patient: DispatchState) {
+  const status = dispatchStatus(patient);
+  return status === "CAPTURED" || status === "HOSPITAL_QUERYING";
+}
+
+export function isHospitalRequestPending(patient: DispatchState, hospitalId: string) {
+  return patient.assignedHospitalId === hospitalId && dispatchStatus(patient) === "ALERT_SENT";
+}
+
+export function canAcknowledgeHospitalUpdate(patient: DispatchState) {
+  const status = dispatchStatus(patient);
+  return Boolean(patient.assignedHospitalId) &&
+    patient.requiresFreshAck &&
+    (status === "ACCEPTED" || status === "RE_ACKNOWLEDGED");
+}
+
+function advanceHospitalRequest(patient: DispatchState, status: "ALERT_SENT" | "ACCEPTED") {
+  return patient.requiresFreshAck
+    ? { status: "DETERIORATION_UPDATE" as const, priorStatus: status }
+    : { status, priorStatus: null };
+}
+
 export function effectiveEta(h: Hospital): number {
   return h.etaMinutes + (h.trafficDelayMin ?? 0);
 }
@@ -459,6 +487,7 @@ interface PersistedState {
 
 interface SanjayContextValue extends PersistedState {
   activeCase: RescueCase;
+  demoGeneration: number;
   isOnline: boolean;
   setDarkMode: (dark: boolean) => void;
   setSimulateOffline: (offline: boolean) => void;
@@ -543,6 +572,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     simulateOffline: false,
     darkMode: true,
   }));
+  const [demoGeneration, setDemoGeneration] = useState(0);
+  const demoGenerationRef = useRef(0);
   const stateRef = useRef<PersistedState>(state);
   stateRef.current = state;
   const [hydrated, setHydrated] = useState(false);
@@ -730,6 +761,9 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             ...existing,
             triage: remote.triage,
             status: nextStatus,
+            priorStatus: nextStatus === "DETERIORATION_UPDATE"
+              ? remote.priorStatus ?? existing.priorStatus
+              : null,
             alertVersion: Math.max(existing.alertVersion, remote.alertVersion),
             requiresFreshAck:
               existing.status === "ARRIVED_QR_VERIFIED" ? false : remote.requiresFreshAck,
@@ -748,6 +782,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             tagId: remote.tagId,
             triage: remote.triage,
             status: remote.status,
+            priorStatus: remote.priorStatus,
             alertVersion: remote.alertVersion,
             requiresFreshAck: remote.requiresFreshAck,
             consciousness: "Unknown",
@@ -913,17 +948,17 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
           if (item.kind === "pre_alert" && typeof parsed.targetId === "string") {
             const targetId = parsed.targetId;
-            // Never overwrite ACCEPTED, RE_ACKNOWLEDGED, or ARRIVED_QR_VERIFIED on outbox replay.
-            if (
-              targetCase.status === "ACCEPTED" ||
-              targetCase.status === "RE_ACKNOWLEDGED" ||
-              targetCase.status === "ARRIVED_QR_VERIFIED"
-            ) {
-              skippedCount += 1;
-              continue;
-            }
             const targetHosp = nextHospitals.find((h) => h.id === targetId);
-            if (!targetHosp) {
+            if (
+              !targetCase.triage ||
+              !canStartHospitalAlert(targetCase) ||
+              (typeof parsed.alertVersion === "number" && parsed.alertVersion !== targetCase.alertVersion) ||
+              !targetHosp ||
+              targetHosp.status === "DECLINED" ||
+              targetHosp.icuFull ||
+              targetHosp.traumaBeds <= 0 ||
+              targetHosp.trafficStatus === "BLOCKED"
+            ) {
               skippedCount += 1;
               continue;
             }
@@ -934,7 +969,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               c.tagId === itemTagId
                 ? {
                     ...c,
-                    status: "ALERT_SENT",
+                    ...advanceHospitalRequest(c, "ALERT_SENT"),
                     assignedHospitalId: targetId,
                     lastUpdatedAt: ts,
                     traces: [
@@ -1402,10 +1437,14 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         );
         return;
       }
-      if (curCase.status === "ARRIVED_QR_VERIFIED") {
-        toast.warning(
-          `ALREADY ARRIVED: ${curCase.tagId} is QR-verified. Pre-alert cannot regress a completed arrival.`
-        );
+      if (!canStartHospitalAlert(curCase)) {
+        toast.info("A hospital request already exists. Open Hospitals to continue the handoff.");
+        return;
+      }
+      if (current.offlineQueue.some((item) =>
+        !item.synced && item.kind === "pre_alert" && item.tagId === curCase.tagId
+      )) {
+        toast.info("This pre-alert is already queued. Sync the outbox when online.");
         return;
       }
 
@@ -1450,64 +1489,78 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       const eta = effectiveEta(hosp);
 
       if (isOffline) {
-        setState((prev) => ({
-          ...prev,
-          offlineQueue: [
-            {
-              id: uid("q"),
-              tagId: curCase.tagId,
-              kind: "pre_alert",
-              label: `[${curCase.tagId}] Alert v${curCase.alertVersion} -> ${hosp.shortName}`,
-              createdAt: ts,
-              payload: JSON.stringify({ targetId, tagId: curCase.tagId }),
-              synced: false,
-            },
-            ...prev.offlineQueue,
-          ],
-        }));
+        setState((prev) => {
+          const targetCase = prev.cases.find((c) => c.tagId === curCase.tagId);
+          if (!targetCase || !canStartHospitalAlert(targetCase) ||
+            prev.offlineQueue.some((item) =>
+              !item.synced && item.kind === "pre_alert" && item.tagId === curCase.tagId
+            )
+          ) return prev;
+          return {
+            ...prev,
+            offlineQueue: [
+              {
+                id: uid("q"),
+                tagId: curCase.tagId,
+                kind: "pre_alert",
+                label: `[${curCase.tagId}] Alert v${curCase.alertVersion} -> ${hosp.shortName}`,
+                createdAt: ts,
+                payload: JSON.stringify({
+                  targetId,
+                  tagId: curCase.tagId,
+                  alertVersion: curCase.alertVersion,
+                }),
+                synced: false,
+              },
+              ...prev.offlineQueue,
+            ],
+          };
+        });
         toast.warning("Offline — alert queued locally (tap queued badge when online)");
         return;
       }
 
-      setState((prev) => ({
-        ...prev,
-        hospitals: prev.hospitals.map((h) =>
-          h.id === targetId ? { ...h, status: "PENDING" } : h
-        ),
-        cases: updateActiveCase(
-          (c) =>
-            c.status === "ARRIVED_QR_VERIFIED"
-              ? c
-              : {
-                  ...c,
-                  status: "ALERT_SENT",
-                  assignedHospitalId: targetId,
-                  lastUpdatedAt: ts,
-                  traces: [
-                    {
-                      id: uid("tr"),
-                      stepType: "ALERT_V1",
-                      summary: simulateMadhurajRequest
-                        ? `Demo request staged at ${hosp.name}; awaiting simulated response`
-                        : `Sent Pre-Alert v${c.alertVersion} to ${hosp.name}`,
-                      evidenceRef: `[ETA ${eta}m · ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
-                      reasoning:
-                        "Escalated for emergency medic review. Vision/voice inputs remain drafts until clinician confirmation.",
-                      timestamp: ts,
-                    },
-                    ...c.traces,
-                  ],
+      setState((prev) => {
+        const targetCase = prev.cases.find((c) => c.tagId === curCase.tagId);
+        if (!targetCase?.triage || !canStartHospitalAlert(targetCase)) return prev;
+        return {
+          ...prev,
+          hospitals: prev.hospitals.map((h) =>
+            h.id === targetId && h.status !== "ACCEPTED" ? { ...h, status: "PENDING" } : h
+          ),
+          cases: updateCaseById(
+            curCase.tagId,
+            (c) => ({
+              ...c,
+              ...advanceHospitalRequest(c, "ALERT_SENT"),
+              assignedHospitalId: targetId,
+              lastUpdatedAt: ts,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "ALERT_V1",
+                  summary: simulateMadhurajRequest
+                    ? `Demo request staged at ${hosp.name}; awaiting simulated response`
+                    : `Sent Pre-Alert v${c.alertVersion} to ${hosp.name}`,
+                  evidenceRef: `[ETA ${eta}m · ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
+                  reasoning:
+                    "Escalated for emergency medic review. Vision/voice inputs remain drafts until clinician confirmation.",
+                  timestamp: ts,
                 },
-          prev
-        ),
-      }));
+                ...c.traces,
+              ],
+            }),
+            prev
+          ),
+        };
+      });
       toast.info(
         simulateMadhurajRequest
           ? "Demo request staged at Madhuraj. Open Hospitals to simulate the decline."
           : `Alert v${curCase.alertVersion} sent to ${hosp.shortName} (${eta}m)`
       );
     },
-    [updateActiveCase]
+    [updateCaseById]
   );
 
   const stageMadhurajDemoRequest = useCallback(() => {
@@ -1577,7 +1630,12 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({
           ...prev,
           cases: prev.cases.map((c) => {
-            if (c.tagId !== caseSnapshot.tagId) return c;
+            if (
+              c.tagId !== caseSnapshot.tagId ||
+              c.status !== caseSnapshot.status ||
+              c.assignedHospitalId !== caseSnapshot.assignedHospitalId ||
+              c.alertVersion !== caseSnapshot.alertVersion
+            ) return c;
             const recId = data.recommendedHospital ? data.recommendedHospital.id : null;
             return {
               ...c,
@@ -1612,8 +1670,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         prevSnap.cases.find((c) => c.tagId === prevSnap.activeTagId) ?? prevSnap.cases[0];
       const affectsActiveCase =
         curCase.status !== "ARRIVED_QR_VERIFIED" &&
-        (curCase.assignedHospitalId === hospitalId ||
-          curCase.recommendedHospitalId === hospitalId);
+        curCase.assignedHospitalId === hospitalId;
       const updatedHospitals = prevSnap.hospitals.map((h) =>
         h.id === hospitalId ? { ...h, status: "DECLINED" as const, declineReason: reason } : h
       );
@@ -1624,7 +1681,16 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         return {
           ...prev,
           hospitals: prev.hospitals.map((h) => {
-            if (h.id === hospitalId) return { ...h, status: "DECLINED", declineReason: reason };
+            if (h.id === hospitalId) {
+              const releaseBed = affectsActiveCase &&
+                (curCase.reservedHospitalIds ?? []).includes(hospitalId);
+              return {
+                ...h,
+                status: "DECLINED",
+                declineReason: reason,
+                traumaBeds: h.traumaBeds + (releaseBed ? 1 : 0),
+              };
+            }
             if (affectsActiveCase && nextBest && h.id === nextBest.id)
               return { ...h, status: "REROUTED" };
             return h;
@@ -1638,6 +1704,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                         ...c,
                         status: "HOSPITAL_DECLINED",
                         assignedHospitalId: null,
+                        reservedHospitalIds: c.reservedHospitalIds?.filter((id) => id !== hospitalId),
                         recommendedHospitalId: nextBest?.id ?? null,
                         lastUpdatedAt: ts,
                         traces: [
@@ -1660,7 +1727,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                       },
                 prev
               )
-            : prev.cases,
+            : prev.cases.map((c) =>
+                canStartHospitalAlert(c) && c.recommendedHospitalId === hospitalId
+                  ? { ...c, recommendedHospitalId: nextBest?.id ?? null }
+                  : c
+              ),
         };
       });
 
@@ -1688,8 +1759,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     const current = stateRef.current;
     const curCase =
       current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
-    if (curCase.status === "ARRIVED_QR_VERIFIED") {
-      toast.warning("ALREADY ARRIVED: Cannot reroute a QR-verified arrival.");
+    if (dispatchStatus(curCase) !== "HOSPITAL_DECLINED") {
+      toast.info("There is no pending reroute to approve for this patient.");
       return;
     }
     const targetId = curCase.recommendedHospitalId;
@@ -1707,37 +1778,41 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     }
     const ts = nowIst();
 
-    setState((prev) => ({
-      ...prev,
-      // Send a routing request (PENDING); do NOT invent hospital ACCEPTED or decrement traumaBeds yet!
-      hospitals: prev.hospitals.map((h) =>
-        h.id === targetId ? { ...h, status: "PENDING" } : h
-      ),
-      cases: updateActiveCase(
-        (c) => ({
-          ...c,
-          status: "ALERT_SENT",
-          assignedHospitalId: targetId,
-          lastUpdatedAt: ts,
-          // Mark ALL pending reroute traces approved so banner never gets stuck
-          traces: [
-            {
-              id: uid("tr"),
-              stepType: "REROUTE",
-              summary: `Reroute request sent to ${hosp.name} — awaiting explicit hospital acceptance`,
-              evidenceRef: `[ALERT_SENT · ${ts}]`,
-              timestamp: ts,
-            },
-            ...c.traces.map((t) =>
-              t.requiresApproval && !t.approved ? { ...t, approved: true } : t
-            ),
-          ],
-        }),
-        prev
-      ),
-    }));
+    setState((prev) => {
+      const targetCase = prev.cases.find((c) => c.tagId === curCase.tagId);
+      if (!targetCase || dispatchStatus(targetCase) !== "HOSPITAL_DECLINED") return prev;
+      return {
+        ...prev,
+        hospitals: prev.hospitals.map((h) =>
+          h.id === targetId && h.status !== "ACCEPTED" ? { ...h, status: "PENDING" } : h
+        ),
+        cases: updateCaseById(
+          curCase.tagId,
+          (c) => ({
+            ...c,
+            ...advanceHospitalRequest(c, "ALERT_SENT"),
+            assignedHospitalId: targetId,
+            lastUpdatedAt: ts,
+            // Mark ALL pending reroute traces approved so banner never gets stuck
+            traces: [
+              {
+                id: uid("tr"),
+                stepType: "REROUTE",
+                summary: `Reroute request sent to ${hosp.name} — awaiting explicit hospital acceptance`,
+                evidenceRef: `[ALERT_SENT · ${ts}]`,
+                timestamp: ts,
+              },
+              ...c.traces.map((t) =>
+                t.requiresApproval && !t.approved ? { ...t, approved: true } : t
+              ),
+            ],
+          }),
+          prev
+        ),
+      };
+    });
     toast.info(`Reroute request sent to ${hosp.shortName} — awaiting hospital acceptance`);
-  }, [updateActiveCase]);
+  }, [updateCaseById]);
 
   const cycleHospitalTraffic = useCallback(
     (hospitalId: string, nextStatus?: TrafficStatus) => {
@@ -1810,8 +1885,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       toast.warning(`ALREADY ARRIVED: ${curCase.tagId} is already QR-verified.`);
       return;
     }
-    if (curCase.status === "HOSPITAL_DECLINED") {
-      toast.warning("Approve the reroute before the receiving hospital accepts the request.");
+    if (!isHospitalRequestPending(curCase, hospitalId)) {
+      toast.info("Hospital acceptance requires a pending request addressed to this hospital.");
       return;
     }
     const hosp = current.hospitals.find((h) => h.id === hospitalId);
@@ -1838,20 +1913,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       toast.warning(`Cannot accept at ${hosp.shortName} (${reason}).`);
       return;
     }
-    if (
-      alreadyReserved &&
-      curCase.status === "ACCEPTED" &&
-      curCase.assignedHospitalId === hospitalId
-    ) {
-      toast.info(`${hosp.shortName} already accepted ${curCase.tagId} — bed reservation unchanged`);
-      return;
-    }
-
     const ts = nowIst();
     setState((prev) => {
-      const c = prev.cases.find((x) => x.tagId === prev.activeTagId);
+      const c = prev.cases.find((x) => x.tagId === curCase.tagId);
       const h = prev.hospitals.find((x) => x.id === hospitalId);
-      if (!c || !h || !c.triage || c.status === "ARRIVED_QR_VERIFIED") return prev;
+      if (!c || !h || !c.triage || !isHospitalRequestPending(c, hospitalId)) return prev;
       const isAlreadyReserved = (c.reservedHospitalIds ?? []).includes(hospitalId);
       if (
         !isAlreadyReserved &&
@@ -1880,7 +1946,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           caseItem.tagId === c.tagId
             ? {
                 ...caseItem,
-                status: "ACCEPTED",
+                ...advanceHospitalRequest(caseItem, "ACCEPTED"),
                 assignedHospitalId: hospitalId,
                 reservedHospitalIds: shouldDecrement
                   ? [...(caseItem.reservedHospitalIds ?? []), hospitalId]
@@ -1913,6 +1979,12 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       source: ClinicalObservation["source"] = "VOICE_RESPONDER",
       bodyZone: BodyZoneId = "head"
     ) => {
+      if (stateRef.current.cases.some((c) =>
+        c.tagId === stateRef.current.activeTagId && c.status === "ARRIVED_QR_VERIFIED"
+      )) {
+        toast.info("Arrival is already verified. Record new findings in the hospital case.");
+        return;
+      }
       const ts = nowIst();
       const isVerified =
         source === "MEDIC_CONFIRMED" ||
@@ -1922,6 +1994,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         cases: updateActiveCase(
           (c) => {
+            if (c.status === "ARRIVED_QR_VERIFIED") return c;
             const nextVersion = c.alertVersion + 1;
             const obs: ClinicalObservation = {
               id: uid("obs"),
@@ -1937,7 +2010,6 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             };
             return {
               ...c,
-              triage: "RED",
               priorStatus:
                 c.status !== "DETERIORATION_UPDATE" ? c.status : c.priorStatus ?? null,
               status: "DETERIORATION_UPDATE",
@@ -1971,6 +2043,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     const current = stateRef.current;
     const curCase =
       current.cases.find((c) => c.tagId === current.activeTagId) ?? current.cases[0];
+    if (curCase.status === "ARRIVED_QR_VERIFIED") return;
     if (curCase.alertVersion <= 1 && !curCase.requiresFreshAck) {
       toast.info("No active escalation update to undo.");
       return;
@@ -2032,32 +2105,43 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
   const hospitalAcknowledgeUpdate = useCallback(
     (actor = "ER Desk") => {
+      const current = stateRef.current;
+      const caseToAcknowledge = current.cases.find((c) => c.tagId === current.activeTagId);
+      if (!caseToAcknowledge || !canAcknowledgeHospitalUpdate(caseToAcknowledge)) {
+        toast.info("The assigned hospital must accept this case before acknowledging the update.");
+        return;
+      }
       const ts = nowIst();
       setState((prev) => ({
         ...prev,
-        cases: updateActiveCase(
-          (c) => ({
-            ...c,
-            status: "RE_ACKNOWLEDGED",
-            requiresFreshAck: false,
-            lastUpdatedAt: ts,
-            traces: [
-              {
-                id: uid("tr"),
-                stepType: "ALERT_V2",
-                summary: `${actor} re-acknowledged Alert v${c.alertVersion}`,
-                evidenceRef: `[ER Desk · ${ts}]`,
-                timestamp: ts,
-              },
-              ...c.traces,
-            ],
-          }),
+        cases: updateCaseById(
+          caseToAcknowledge.tagId,
+          (c) => {
+            if (!canAcknowledgeHospitalUpdate(c)) return c;
+            return {
+              ...c,
+              status: "RE_ACKNOWLEDGED",
+              priorStatus: null,
+              requiresFreshAck: false,
+              lastUpdatedAt: ts,
+              traces: [
+                {
+                  id: uid("tr"),
+                  stepType: "ALERT_V2",
+                  summary: `${actor} re-acknowledged Alert v${c.alertVersion}`,
+                  evidenceRef: `[ER Desk · ${ts}]`,
+                  timestamp: ts,
+                },
+                ...c.traces,
+              ],
+            };
+          },
           prev
         ),
       }));
       toast.success("Fresh acknowledgement recorded");
     },
-    [updateActiveCase]
+    [updateCaseById]
   );
 
   const scanQrArrival = useCallback(
@@ -2131,9 +2215,22 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
       const hosp = current.hospitals.find((h) => h.id === curCase.assignedHospitalId);
       const hospName = hosp?.name ?? "Assigned Hospital";
+      const scanGeneration = demoGenerationRef.current;
+      const canApplyReceipt = (c: RescueCase) =>
+        demoGenerationRef.current === scanGeneration &&
+        c.assignedHospitalId === curCase.assignedHospitalId &&
+        c.alertVersion === curCase.alertVersion &&
+        !c.requiresFreshAck &&
+        (c.status === "ACCEPTED" || c.status === "RE_ACKNOWLEDGED");
 
       // Authoritative server verification required before marking arrival verified
-      let serverData: { ok?: boolean; message?: string; error?: string; evidenceRef?: string } = {};
+      let serverData: {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+        evidenceRef?: string;
+        timestamp?: string;
+      } = {};
       try {
         const res = await fetch("/api/agent/verify-qr", {
           method: "POST",
@@ -2150,11 +2247,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           signal: AbortSignal.timeout(8_000),
         });
         serverData = (await res.json().catch(() => ({}))) as typeof serverData;
-        if (!res.ok || serverData.ok !== true) {
-          const errMsg =
-            serverData.message ||
-            serverData.error ||
-            `Server rejected QR verification (HTTP ${res.status}). Arrival NOT recorded.`;
+        if (!res.ok || serverData.ok !== true || !serverData.timestamp) {
+          const errMsg = res.ok && serverData.ok === true
+            ? "The server receipt did not include a verification timestamp. Scan the wristband again."
+            : serverData.message || serverData.error ||
+              `Server rejected QR verification (HTTP ${res.status}). Arrival was not recorded.`;
           setState((prev) => ({
             ...prev,
             cases: updateCaseById(
@@ -2204,28 +2301,35 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: errMsg };
       }
 
-      const msg = serverData.message || `VERIFIED: ${expected} received at ${hospName} (${ts}).`;
+      const latestCase = stateRef.current.cases.find((c) => c.tagId === expected);
+      if (!latestCase || !canApplyReceipt(latestCase)) {
+        const message = "The case changed during verification. Review the latest alert and scan again.";
+        toast.warning(message);
+        return { ok: false, message };
+      }
+      const arrivedAt = serverData.timestamp;
+      const msg = serverData.message || `VERIFIED: ${expected} received at ${hospName} (${arrivedAt}).`;
       setState((prev) => ({
         ...prev,
         cases: updateCaseById(
           expected,
           (c) => {
-            if (c.status === "ARRIVED_QR_VERIFIED") return c;
+            if (!canApplyReceipt(c)) return c;
             return {
               ...c,
               status: "ARRIVED_QR_VERIFIED",
-              arrivedAt: ts,
+              arrivedAt,
               arrivedHospital: hospName,
               arrivedConfirmedBy: confirmedBy,
-              lastUpdatedAt: ts,
+              lastUpdatedAt: arrivedAt,
               traces: [
                 {
                   id: uid("tr"),
                   stepType: "QR_CHECK",
                   summary: `Physical QR handoff confirmed: ${expected} at ${hospName}`,
                   evidenceRef:
-                    serverData.evidenceRef || `[QR_VERIFIED · ${ts} · ${confirmedBy}]`,
-                  timestamp: ts,
+                    serverData.evidenceRef || `[QR_VERIFIED · ${arrivedAt} · ${confirmedBy}]`,
+                  timestamp: arrivedAt,
                 },
                 ...c.traces,
               ],
@@ -2328,6 +2432,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetDemo = useCallback(() => {
+    agentAbortRef.current?.abort();
+    agentSeqRef.current += 1;
+    demoGenerationRef.current += 1;
+    setDemoGeneration(demoGenerationRef.current);
     const fresh: PersistedState = {
       cases: makeInitialCases(nowIst()),
       activeTagId: "SJ-042",
@@ -2346,6 +2454,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       value={{
         ...state,
         activeCase,
+        demoGeneration,
         isOnline,
         setDarkMode,
         setSimulateOffline,

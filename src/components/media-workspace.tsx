@@ -290,8 +290,16 @@ export function MediaWorkspace({
   onVisionExtract,
 }: MediaWorkspaceProps) {
   const prefersReducedMotion = useReducedMotion();
-  const activeTagIdRef = useRef<string | undefined>(activeTagId);
-  activeTagIdRef.current = activeTagId;
+  const mountedRef = useRef(false);
+  const analysisRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      analysisRef.current?.abort();
+    };
+  }, []);
   const [mode, setMode] = useState<MediaMode>("photo");
   const [evidence, setEvidence] = useState<MediaEvidence[]>([]);
   const [activePhoto, setActivePhoto] = useState<string | null>(initialPhotoThumb);
@@ -352,7 +360,10 @@ export function MediaWorkspace({
   }, [activeVideoUrl]);
 
   const runVision = async (dataUrl: string, kind: "photo" | "video_frame" | "camera") => {
-    const capturedTagId = activeTagIdRef.current;
+    if (!mountedRef.current) return;
+    analysisRef.current?.abort();
+    const request = new AbortController();
+    analysisRef.current = request;
     setAnalyzing(true);
     try {
       const mimeMatch = /^data:(image\/(?:jpeg|png|webp));base64,/i.exec(dataUrl);
@@ -361,15 +372,13 @@ export function MediaWorkspace({
         fetch("/api/vision", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: request.signal,
           body: JSON.stringify({ imageBase64: dataUrl, mimeType: safeMime, mediaKind: kind }),
         }),
         makeThumbnail(dataUrl),
       ]);
       const data = await res.json().catch(() => ({}));
-      // Discard stale Vision responses if responder switched patient tags while waiting.
-      if (capturedTagId !== undefined && activeTagIdRef.current !== capturedTagId) {
-        return;
-      }
+      if (request.signal.aborted) return;
       if (!res.ok) {
         toast.error(
           res.status === 429
@@ -395,7 +404,7 @@ export function MediaWorkspace({
             idTraits: data.idTraits ?? [],
             sourceLabel: `Gemini Vision (${kind})`,
           },
-          capturedTagId
+          activeTagId
         );
         toast.success(
           data.personProfile
@@ -406,11 +415,14 @@ export function MediaWorkspace({
         toast.info("No injuries or traits detected — tap the Body Map to add manually.");
       }
     } catch {
-      if (capturedTagId === undefined || activeTagIdRef.current === capturedTagId) {
+      if (!request.signal.aborted) {
         toast.error("Vision endpoint unreachable — pin manually on the Body Map");
       }
     } finally {
-      setAnalyzing(false);
+      if (analysisRef.current === request && !request.signal.aborted) {
+        analysisRef.current = null;
+        setAnalyzing(false);
+      }
     }
   };
 
@@ -422,6 +434,7 @@ export function MediaWorkspace({
     }
     const reader = new FileReader();
     reader.onload = () => {
+      if (!mountedRef.current) return;
       const dataUrl = String(reader.result);
       setActivePhoto(dataUrl);
       setPins([]);
@@ -445,6 +458,7 @@ export function MediaWorkspace({
   const handleSampleSelect = async (sample: SampleCardSpec) => {
     try {
       const jpegDataUrl = await rasterizeSvgToJpeg(sample.svg);
+      if (!mountedRef.current) return;
       setActivePhoto(jpegDataUrl);
       setPins([]);
       setMode("photo");
@@ -460,7 +474,9 @@ export function MediaWorkspace({
       ]);
       void runVision(jpegDataUrl, "photo");
     } catch {
-      toast.error("Could not load sample illustration — upload a photo instead");
+      if (mountedRef.current) {
+        toast.error("Could not load sample illustration — upload a photo instead");
+      }
     }
   };
 

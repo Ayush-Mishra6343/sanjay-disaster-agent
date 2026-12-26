@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   CheckCircle2,
@@ -16,7 +16,7 @@ import { QrScanner } from "@/components/qr-scanner";
 import { BodyMap } from "@/components/body-map";
 import { OpsMap, mapTagForCase } from "@/components/ops-map";
 import { CaseStatusBadge, ProvenanceBadge } from "@/components/status-badges";
-import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
+import { canAcknowledgeHospitalUpdate, effectiveEta, isHospitalRequestPending, useSanjay } from "@/lib/sanjay-store";
 import type { BodyZoneId, Hospital, TrafficStatus } from "@/lib/sanjay-types";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +38,11 @@ function trafficMeta(status: TrafficStatus = "CLEAR", delay = 0) {
 }
 
 export default function SpatialHospitalErPage() {
+  const { activeCase, demoGeneration } = useSanjay();
+  return <HospitalEr key={`${demoGeneration}:${activeCase.tagId}`} />;
+}
+
+function HospitalEr() {
   const {
     activeCase,
     cases,
@@ -61,19 +66,25 @@ export default function SpatialHospitalErPage() {
   const [qrVerifying, setQrVerifying] = useState(false);
   const [scanResult, setScanResult] = useState<{ ok: boolean; message: string } | null>(null);
 
+  const mountedRef = useRef(false);
   useEffect(() => {
-    setVaultUnlocked(false);
-    setScanResult(null);
-  }, [activeCase.tagId]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
+  const canAcknowledge = canAcknowledgeHospitalUpdate(activeCase);
   const qrBlockedReason =
     activeCase.status === "ARRIVED_QR_VERIFIED"
       ? "Arrival is already QR-verified for this tag."
-      : activeCase.requiresFreshAck
-      ? `Acknowledge Alert v${activeCase.alertVersion} before QR arrival verification.`
-      : activeCase.status !== "ACCEPTED" && activeCase.status !== "RE_ACKNOWLEDGED"
-      ? "Hospital must accept this request before QR arrival verification."
-      : null;
+      : canAcknowledge
+        ? `Acknowledge Alert v${activeCase.alertVersion} before QR arrival verification.`
+        : activeCase.status !== "ACCEPTED" && activeCase.status !== "RE_ACKNOWLEDGED"
+          ? "Hospital must accept this request before QR arrival verification."
+          : activeCase.requiresFreshAck
+            ? "Fresh ER acknowledgement is required before QR arrival verification."
+            : null;
   const qrDisabled = qrBlockedReason !== null || qrVerifying;
 
   const assignedHosp = hospitals.find((h) => h.id === activeCase.assignedHospitalId);
@@ -81,13 +92,13 @@ export default function SpatialHospitalErPage() {
   const canDeclineMadhuraj =
     assignedHosp?.id === "hosp-metro" &&
     assignedHosp.status !== "DECLINED" &&
-    activeCase.status === "ALERT_SENT";
+    isHospitalRequestPending(activeCase, assignedHosp.id);
   const canAcceptAssignedHospital =
     assignedHosp &&
-    activeCase.status === "ALERT_SENT" &&
+    isHospitalRequestPending(activeCase, assignedHosp.id) &&
     assignedHosp.status !== "DECLINED" &&
     !assignedHosp.icuFull &&
-    assignedHosp.traumaBeds > 0 &&
+    (assignedHosp.traumaBeds > 0 || activeCase.reservedHospitalIds?.includes(assignedHosp.id)) &&
     assignedHosp.trafficStatus !== "BLOCKED";
 
   const sortedHospitals = useMemo<Hospital[]>(() => {
@@ -119,12 +130,13 @@ export default function SpatialHospitalErPage() {
     setQrVerifying(true);
     try {
       const res = await scanQrArrival(value, "ER Desk — Nurse Priya");
+      if (!mountedRef.current) return;
       setScanResult(res);
       if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
         navigator.vibrate(res.ok ? [40] : [70, 40, 70]);
       }
     } finally {
-      setQrVerifying(false);
+      if (mountedRef.current) setQrVerifying(false);
     }
   };
 
@@ -145,17 +157,21 @@ export default function SpatialHospitalErPage() {
               <div className="flex items-center gap-2.5 text-sm font-semibold">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
                 <span>
-                  Deterioration update (v{activeCase.alertVersion}) arrived mid-transport.
-                  Acknowledge before completing handoff.
+                  Deterioration update (v{activeCase.alertVersion}).
+                  {canAcknowledge
+                    ? " Acknowledge before completing handoff."
+                    : " Hospital acceptance is required before acknowledgement."}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => hospitalAcknowledgeUpdate("ER Desk")}
-                className="rounded-lg bg-white text-[#b91c1c] px-3.5 py-1.5 text-xs font-semibold hover:bg-white/90 cursor-pointer"
-              >
-                Acknowledge v{activeCase.alertVersion}
-              </button>
+              {canAcknowledge && (
+                <button
+                  type="button"
+                  onClick={() => hospitalAcknowledgeUpdate("ER Desk")}
+                  className="rounded-lg bg-white text-[#b91c1c] px-3.5 py-1.5 text-xs font-semibold hover:bg-white/90 cursor-pointer"
+                >
+                  Acknowledge v{activeCase.alertVersion}
+                </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -326,19 +342,6 @@ export default function SpatialHospitalErPage() {
                         {etaDisplay}
                       </span>
 
-                      {!isAssigned &&
-                        !isUnavailable &&
-                        activeCase.status !== "HOSPITAL_DECLINED" &&
-                        activeCase.status !== "ARRIVED_QR_VERIFIED" && (
-                        <Button
-                          size="sm"
-                          variant={isRec ? "default" : "outline"}
-                          className="rounded-lg h-8 px-3 text-xs"
-                          onClick={() => hospitalAccept(h.id)}
-                        >
-                          Accept
-                        </Button>
-                      )}
                     </div>
                   </motion.div>
                 );
@@ -494,7 +497,9 @@ export default function SpatialHospitalErPage() {
                       </div>
                     )}
 
-                    <QrScanner onScan={handleScan} />
+                    {!qrBlockedReason && (
+                      <QrScanner key={activeCase.tagId} onScan={handleScan} />
+                    )}
 
                     <div className="flex flex-wrap gap-2 pt-3 border-t border-[var(--border-hairline)]">
                       <input

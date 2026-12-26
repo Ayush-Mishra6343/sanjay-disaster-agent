@@ -67,6 +67,7 @@ export interface BroadcastCaseSummary {
   tagId: string;
   triage: TriageLevel;
   status: CaseStatus;
+  priorStatus?: CaseStatus | null;
   alertVersion: number;
   requiresFreshAck: boolean;
   assignedHospitalId: string | null;
@@ -89,6 +90,7 @@ export function redactCasesForBroadcast(cases: RescueCase[]): BroadcastCaseSumma
     tagId: c.tagId,
     triage: c.triage,
     status: c.status,
+    priorStatus: c.status === "DETERIORATION_UPDATE" ? c.priorStatus : undefined,
     alertVersion: c.alertVersion,
     requiresFreshAck: c.requiresFreshAck,
     assignedHospitalId: c.assignedHospitalId,
