@@ -29,7 +29,7 @@ import { MediaWorkspace } from "@/components/media-workspace";
 import { OpsMap } from "@/components/ops-map";
 import { VoiceBar } from "@/components/voice-bar";
 import { ProvenanceBadge } from "@/components/status-badges";
-import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
+import { canStartHospitalAlert, useSanjay, effectiveEta } from "@/lib/sanjay-store";
 import {
   BODY_ZONES,
   type BodyZoneId,
@@ -60,6 +60,11 @@ const PULSE_OPTIONS: NonNullable<RescueCase["perfusion"]>[] = [
 ];
 
 export default function SpatialFieldStudio() {
+  const { activeCase, demoGeneration } = useSanjay();
+  return <FieldStudio key={`${demoGeneration}:${activeCase.tagId}`} />;
+}
+
+function FieldStudio() {
   const {
     activeCase,
     hospitals,
@@ -400,6 +405,10 @@ export default function SpatialFieldStudio() {
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   View verified handoff
                 </Link>
+              </Button>
+            ) : !canStartHospitalAlert(activeCase) ? (
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/hospital">Open hospital handoff</Link>
               </Button>
             ) : (
               <div className="flex flex-wrap items-center gap-2">

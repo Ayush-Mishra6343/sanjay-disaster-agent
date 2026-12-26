@@ -501,6 +501,18 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       const redCheck = extractActiveRedFlags([trimmed]);
 
       if (redCheck.requiresFreshErAck) {
+        if (activeCase.status === "ARRIVED_QR_VERIFIED") {
+          const replyText =
+            activeLang === "hi-IN"
+              ? "पहुँचने की पुष्टि हो चुकी है। नई जानकारी ईआर टीम को दें।"
+              : "Arrival is verified. Report the new finding to the ER team.";
+          const evidence = "STATUS · ARRIVED_QR_VERIFIED";
+          setLastReply({ text: replyText, evidence, engine: "Safety Guard", isAlert: false });
+          pushHistory(trimmed, replyText, evidence, "Safety Guard");
+          setPhase("idle");
+          void speakWithSarvam(replyText, activeLang);
+          return;
+        }
         const nextV = activeCase.alertVersion + 1;
         const zone = detectDeteriorationBodyZone(lower, redCheck.flags);
         const label = redCheck.flags[0] || "Critical danger sign reported";
