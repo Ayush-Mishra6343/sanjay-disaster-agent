@@ -22,7 +22,7 @@ function triageBadgeClass(triage: string): string {
 }
 
 export default function PrintableTagsPage() {
-  const { activeCase } = useSanjay();
+  const { activeCase, cases, selectCase } = useSanjay();
 
   const tags = [
     {
@@ -52,10 +52,24 @@ export default function PrintableTagsPage() {
             High-contrast offline wrist tags formatted for fast ER webcam scanning and printing.
           </p>
         </div>
-        <Button size="sm" variant="ops" className="rounded-full px-4" onClick={() => window.print()}>
-          <Printer className="h-3.5 w-3.5" strokeWidth={1.5} />
-          Print Receipts
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Choose patient tag to display"
+            value={activeCase.tagId}
+            onChange={(e) => selectCase(e.target.value)}
+            className="h-9 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-3 text-xs font-mono-nums text-[var(--text-primary)] cursor-pointer"
+          >
+            {cases.map((c) => (
+              <option key={c.tagId} value={c.tagId}>
+                {c.tagId}
+              </option>
+            ))}
+          </select>
+          <Button size="sm" variant="ops" className="rounded-full px-4" onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Print Receipts
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -83,9 +97,16 @@ export default function PrintableTagsPage() {
                   </span>
                 </div>
 
-                {/* High-Quiet-Zone jsQR-Optimized Code */}
-                <div className="flex items-center justify-center py-3 bg-white">
-                  <QRCodeSVG value={payload} size={184} level="M" includeMargin />
+                {/* High-Quiet-Zone Scanner-Optimized Code (white border + crisp #000 modules) */}
+                <div className="flex items-center justify-center py-4 bg-white">
+                  <QRCodeSVG
+                    value={payload}
+                    size={228}
+                    level="M"
+                    marginSize={4}
+                    bgColor="#FFFFFF"
+                    fgColor="#000000"
+                  />
                 </div>
 
                 {/* Receipt Metadata Rows */}
