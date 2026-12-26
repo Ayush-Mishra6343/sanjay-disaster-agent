@@ -836,9 +836,9 @@ function OpsMapInner({
       const mk = new maplibregl.Marker({
         element: el,
         ...(h.id === "hosp-city"
-          ? { anchor: "right" as const, offset: [-10, -10] as [number, number] }
+          ? { anchor: "bottom" as const, offset: [0, -14] as [number, number] }
           : h.id === "hosp-metro"
-          ? { anchor: "left" as const, offset: [10, 10] as [number, number] }
+          ? { anchor: "left" as const, offset: [12, 2] as [number, number] }
           : {}),
       })
         .setLngLat([h.lng, h.lat])

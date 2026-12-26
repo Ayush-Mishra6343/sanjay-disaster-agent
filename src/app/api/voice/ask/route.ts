@@ -465,7 +465,7 @@ Return STRICT JSON:
       sanitizeUserText(String(obj.replyLocal || fallbackLocal), 260)
     ).text;
     const rawEvidence = sanitizeUserText(String(obj.evidence || `[GEMINI · ${intent.toUpperCase()}]`), 60);
-    const evidence = rawEvidence.replace(/ARRIVED_NULL/gi, "PENDING");
+    let evidence = rawEvidence.replace(/ARRIVED_NULL/gi, "PENDING");
 
     let validatedObservation: z.infer<typeof ObservationSchema> | null = null;
     if (intent === "log_observation" && obj.observation) {
@@ -486,12 +486,28 @@ Return STRICT JSON:
       }
     }
 
+    const pureHowToQuestion =
+      /\b(?:how (?:do i|can i|to)|where (?:do i|can i|should i|to))\b/i.test(utterance) &&
+      !/\b(?:please\s+add|add now|create now|make (?:a )?new)\b/i.test(utterance);
+    const effectiveIntent =
+      intent === "new_person" && pureHowToQuestion ? "answer" : intent;
     const action =
-      sanitizeAction(obj.action, intent, body.hospitals) ?? detectNavigationAction(utterance);
+      effectiveIntent === "answer" && intent === "new_person"
+        ? ({ type: "open_route", target: "/field" } as VoiceAction)
+        : sanitizeAction(obj.action, effectiveIntent, body.hospitals) ??
+          detectNavigationAction(utterance);
+    if (
+      action?.type === "open_route" &&
+      action.target &&
+      ROUTE_GUIDANCE[action.target] &&
+      /STATUS\s*·\s*PENDING/i.test(evidence)
+    ) {
+      evidence = ROUTE_GUIDANCE[action.target].ev;
+    }
 
     return secureJson({
       engine: model,
-      intent,
+      intent: effectiveIntent,
       language: targetLang.code,
       replyHi,
       replyEn,
