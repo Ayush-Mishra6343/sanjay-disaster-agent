@@ -67,8 +67,9 @@ function sanitizeAction(
 }
 
 function detectNavigationAction(utterance: string): VoiceAction {
-  const lower = utterance.toLowerCase();
-  const wantsNav = /\b(open|go to|show|navigate|switch to|view)\b/.test(lower) ||
+  const lower = utterance.toLowerCase().trim();
+  // Match leading navigation verbs only so questions like "Which hospital is open?" answer instead of redirecting!
+  const wantsNav = /^(?:please\s+)?(?:open|go to|show|navigate to|switch to|view)\b/.test(lower) ||
     lower.includes("खोलो") ||
     lower.includes("दिखाओ") ||
     lower.includes("चलो");
