@@ -24,12 +24,16 @@ function triageBadgeClass(triage: string): string {
 }
 
 export default function PrintableTagsPage() {
-  const { activeCase, cases, selectCase } = useSanjay();
+  const { activeCase, cases, hospitals, selectCase } = useSanjay();
   const [origin, setOrigin] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     setOrigin(window.location.origin);
   }, []);
+
+  const assignedHosp = hospitals.find(
+    (h) => h.id === (activeCase.assignedHospitalId ?? activeCase.recommendedHospitalId)
+  );
 
   const tags = [
     {
@@ -38,6 +42,12 @@ export default function PrintableTagsPage() {
       triage: activeCase.triage ?? "UNASSIGNED",
       version: `v${activeCase.alertVersion}`,
       note: "Scan with any phone camera to view status & injuries · Scan at Hospitals to confirm arrival.",
+      meta: {
+        hospital: activeCase.arrivedHospital ?? assignedHosp?.shortName ?? null,
+        status: activeCase.status,
+        alertVersion: activeCase.alertVersion,
+        landmark: activeCase.location.landmark,
+      },
     },
     {
       tagId: "SJ-999",
@@ -45,6 +55,7 @@ export default function PrintableTagsPage() {
       triage: "YELLOW",
       version: "DECOY",
       note: "Wrong-patient test tag — scan at Hospitals to prove mix-ups are blocked.",
+      meta: undefined,
     },
   ];
 
@@ -82,7 +93,7 @@ export default function PrintableTagsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {tags.map((t) => {
           const payload = `${t.tagId}|${t.triage}`;
-          const qrUrl = buildWristbandQrUrl(payload, origin);
+          const qrUrl = buildWristbandQrUrl(payload, origin, t.meta);
           return (
             <div key={t.tagId} className="space-y-2">
               <div className="bg-[#FFFFFF] text-[#09090B] border border-dashed border-[#A1A1AA] rounded-lg p-6 flex flex-col gap-5 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.65)] print:shadow-none print:border-2 print:border-black print:rounded-none">

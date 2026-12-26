@@ -17,7 +17,7 @@ import { BodyMap } from "@/components/body-map";
 import { OpsMap, mapTagForCase } from "@/components/ops-map";
 import { CaseStatusBadge, ProvenanceBadge } from "@/components/status-badges";
 import { canAcknowledgeHospitalUpdate, effectiveEta, isHospitalRequestPending, useSanjay } from "@/lib/sanjay-store";
-import { extractQrPayload, extractQrTagId } from "@/lib/qr-payload";
+import { parseQrWristbandSearch, type ParsedQrWristband } from "@/lib/qr-payload";
 import type { BodyZoneId, Hospital, TrafficStatus } from "@/lib/sanjay-types";
 import { cn } from "@/lib/utils";
 
@@ -38,35 +38,153 @@ function trafficMeta(status: TrafficStatus = "CLEAR", delay = 0) {
   }
 }
 
+function readableWristbandStatus(status: string | null | undefined): string {
+  switch (status) {
+    case "ARRIVED_QR_VERIFIED":
+      return "Arrived · QR Confirmed";
+    case "ACCEPTED":
+    case "RE_ACKNOWLEDGED":
+      return "On the way (Hospital accepted)";
+    case "DETERIORATION_UPDATE":
+      return "Urgent update · Ack required";
+    case "HOSPITAL_DECLINED":
+      return "Hospital declined · Rerouting";
+    case "ALERT_SENT":
+      return "Awaiting hospital acceptance";
+    default:
+      return "At scene";
+  }
+}
+
 export default function SpatialHospitalErPage() {
   const { activeCase, cases, selectCase, demoGeneration } = useSanjay();
   const [scannedNotice, setScannedNotice] = useState<{ ok: boolean; message: string; payload: string } | null>(null);
+  const [externalWristband, setExternalWristband] = useState<ParsedQrWristband | null>(null);
+  const [dismissedExternal, setDismissedExternal] = useState(false);
   const consumedQrRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get("qr");
-    if (!raw || consumedQrRef.current === raw) return;
-    consumedQrRef.current = raw;
-    const payload = extractQrPayload(raw);
-    const scannedTag = extractQrTagId(raw);
-    if (!scannedTag) return;
+    const parsed = parseQrWristbandSearch(window.location.search);
+    if (!parsed || consumedQrRef.current === parsed.rawQr) return;
+    consumedQrRef.current = parsed.rawQr;
 
-    const match = cases.find((c) => c.tagId.toUpperCase() === scannedTag);
+    const match = cases.find((c) => c.tagId.toUpperCase() === parsed.tagId);
     if (match) {
       selectCase(match.tagId);
+      setExternalWristband(null);
       setScannedNotice({
         ok: true,
-        payload,
+        payload: parsed.payload,
         message: `Opened from QR wristband ${match.tagId}. Review status & injuries below; tap Verify after hospital acceptance to confirm arrival.`,
       });
     } else {
+      setExternalWristband(parsed);
+      setDismissedExternal(false);
       setScannedNotice({
         ok: false,
-        payload,
-        message: `QR tag ${scannedTag} is not in this device's active list (test decoy or different session). Tap Verify to check mismatch blocking.`,
+        payload: parsed.payload,
+        message:
+          parsed.tagId === "SJ-999"
+            ? "WRONG-PATIENT TEST TAG (SJ-999): does not match any active patient on this device."
+            : `Scanned wristband ${parsed.tagId} was created on another device/session. Showing the scanned wristband summary instead of ${activeCase.tagId}.`,
       });
     }
-  }, [cases, selectCase]);
+  }, [activeCase.tagId, cases, selectCase]);
+
+  // Dedicated cross-device view when a phone scans a wristband (e.g. SJ-044 / SJ-045) not stored in the phone's localStorage
+  if (externalWristband && !dismissedExternal) {
+    const isDecoy = externalWristband.tagId === "SJ-999";
+    const triageLabel =
+      externalWristband.triage === "AMBER" ? "YELLOW" : externalWristband.triage;
+    const triageTone =
+      triageLabel === "RED"
+        ? "bg-[#dc2626] text-white"
+        : triageLabel === "YELLOW"
+          ? "bg-[#f59e0b] text-[#0b0e14]"
+          : triageLabel === "GREEN"
+            ? "bg-[#047857] text-white"
+            : "bg-[#27272a] text-white";
+
+    return (
+      <div className="flex-1 w-full">
+        <div className="w-full max-w-xl mx-auto px-4 pt-8 pb-28 space-y-5">
+          <div
+            role="status"
+            className={cn(
+              "rounded-2xl border p-6 space-y-5 surface-panel",
+              isDecoy ? "border-[var(--triage-red-border)]" : "border-[var(--border-strong)]"
+            )}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+              <div>
+                <p className="font-mono-nums text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  {isDecoy ? "Wrong-Patient Test Tag" : "Scanned Patient Wristband"}
+                </p>
+                <h1 className="font-mono-nums text-4xl font-bold tracking-tight mt-1">
+                  {externalWristband.tagId}
+                </h1>
+              </div>
+              <span className={cn("rounded-md px-3 py-1 font-mono-nums text-xs font-bold uppercase", triageTone)}>
+                {triageLabel}
+              </span>
+            </div>
+
+            {isDecoy ? (
+              <div className="rounded-xl bg-[var(--triage-red-soft)] border border-[var(--triage-red-border)] p-4 text-xs font-medium text-[var(--triage-red)] flex items-start gap-2.5">
+                <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>
+                  This is the <strong>SJ-999 decoy wristband</strong> used to verify mix-up blocking at Hospital Reception. It is not a real patient record.
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-3 text-sm">
+                <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border-hairline)]">
+                  <span className="text-xs text-[var(--text-muted)]">Status</span>
+                  <span className="font-medium text-right">
+                    {readableWristbandStatus(externalWristband.status)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border-hairline)]">
+                  <span className="text-xs text-[var(--text-muted)]">Hospital</span>
+                  <span className="font-medium text-right">
+                    {externalWristband.hospital ?? "Pending assignment"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border-hairline)]">
+                  <span className="text-xs text-[var(--text-muted)]">Location</span>
+                  <span className="font-medium text-right">
+                    {externalWristband.landmark ?? "Kanpur sector"}
+                  </span>
+                </div>
+                {externalWristband.alertVersion && (
+                  <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border-hairline)]">
+                    <span className="text-xs text-[var(--text-muted)]">Alert version</span>
+                    <span className="font-mono-nums font-semibold">
+                      v{externalWristband.alertVersion}
+                    </span>
+                  </div>
+                )}
+                <div className="rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                  Privacy-safe wristband: no name, face, or personal ID clues are stored inside this QR code. For full ER charts or live arrival verification, scan this wristband using the Hospital Reception laptop/device.
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-lg"
+                onClick={() => setDismissedExternal(true)}
+              >
+                Open this device&apos;s queue ({activeCase.tagId})
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <HospitalEr
