@@ -469,9 +469,9 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   }, [stopSpeaking, undoLastDeterioration]);
 
   const handleUtterance = useCallback(
-    async (text: string) => {
+    async (text: string, options?: { fromStt?: boolean }) => {
       const trimmed = text.trim();
-      if (!trimmed || busyRef.current) return;
+      if (!trimmed || (!options?.fromStt && busyRef.current)) return;
       const capturedTagId = activeCase.tagId;
       const activeLang =
         langRef.current === "en-IN" && /(?:क्या|अस्पताल|पहुँच|पहुंच|उल्टी)/u.test(trimmed)
@@ -825,7 +825,11 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       }
       const clean = (data.transcript ?? "").trim();
       if (clean) {
-        await handleUtteranceRef.current(clean);
+        window.clearTimeout(timeoutId);
+        if (sttAbortRef.current === controller) {
+          sttAbortRef.current = null;
+        }
+        await handleUtteranceRef.current(clean, { fromStt: true });
       } else {
         setPhase("idle");
         toast.info("No speech heard — check mic input or speak closer.");
