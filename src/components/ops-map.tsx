@@ -393,7 +393,7 @@ function OpsMapFallback({
     <div
       data-testid="ops-map-fallback"
       className={`h-full w-full min-h-[260px] overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] ${
-        hasFloatingPanels ? "px-4 pt-20 pb-28 lg:px-[332px]" : "p-4"
+        hasFloatingPanels ? "px-4 pt-28 pb-36 lg:px-[332px] lg:pt-28" : "p-4"
       }`}
     >
       <div className="max-w-3xl mx-auto space-y-4">
@@ -960,7 +960,10 @@ function OpsMapInner({
   }
 
   return (
-    <div className="relative h-full w-full min-h-[260px] bg-[var(--bg-canvas)]">
+    <div
+      className="relative h-full w-full min-h-[260px] bg-[var(--bg-canvas)]"
+      style={{ backgroundColor: darkMode ? "#090d16" : "#e2e8f0" }}
+    >
       <div ref={containerRef} className="h-full w-full" />
       <div className="pointer-events-none hidden sm:flex absolute bottom-3 left-3 items-center gap-1.5 rounded-full glass-sheet px-2.5 py-1 text-[10px] font-mono-nums text-[var(--text-secondary)]">
         <span>Kanpur{viewMode !== "flat" ? " · 3D Map" : " · 2D Map"}</span>

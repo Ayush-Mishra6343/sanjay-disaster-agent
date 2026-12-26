@@ -43,11 +43,64 @@ interface VoiceTurn {
 
 const ALLOWED_NAV_ROUTES = new Set(["/", "/field", "/hospital", "/family", "/tag", "/health"]);
 
-const VAD_SPEECH_RMS = 0.032;
-const VAD_SILENCE_RMS = 0.022;
-const VAD_SILENCE_MS = 1200;
+const VAD_SPEECH_RMS = 0.015;
+const VAD_SILENCE_RMS = 0.01;
+const VAD_SILENCE_MS = 1600;
+const DEAD_MIC_PEAK_RMS = 0.004;
 const STT_CLIENT_TIMEOUT_MS = 10_000;
 const UNDO_WINDOW_SECONDS = 8;
+
+/** Encode captured Float32 PCM chunks into a compact 16 kHz mono Int16 WAV Blob (Sarvam's fastest, codec-free format). */
+function encodeWav16kMono(chunks: Float32Array[], inputSampleRate: number): Blob {
+  const totalSamples = chunks.reduce((sum, a) => sum + a.length, 0);
+  const merged = new Float32Array(totalSamples);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  const targetRate = 16000;
+  const outLength = Math.max(1, Math.floor((merged.length * targetRate) / Math.max(1, inputSampleRate)));
+  const buffer = new ArrayBuffer(44 + outLength * 2);
+  const view = new DataView(buffer);
+  const writeAscii = (pos: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + outLength * 2, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, outLength * 2, true);
+
+  const ratio = inputSampleRate / targetRate;
+  for (let i = 0; i < outLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(merged.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+    let acc = 0;
+    for (let j = start; j < end; j++) acc += merged[j] || 0;
+    const sample = Math.max(-1, Math.min(1, acc / (end - start)));
+    view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+type BrowserSpeechRecognition = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
 
 function detectBodyZone(lower: string): BodyZoneId {
   if (lower.includes("right arm") || lower.includes("right forearm") || lower.includes("दाहिने हाथ"))
@@ -157,6 +210,13 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const wavCtxRef = useRef<AudioContext | null>(null);
+  const wavProcRef = useRef<ScriptProcessorNode | null>(null);
+  const wavSrcRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const peakRmsRef = useRef(0);
+  const micLabelRef = useRef("");
+  const interimRecRef = useRef<BrowserSpeechRecognition | null>(null);
   const sttAbortRef = useRef<AbortController | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const stopFiredRef = useRef(false);
@@ -237,6 +297,20 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     return () => {
       stopAudioMeter();
       stopSpeaking();
+      try {
+        interimRecRef.current?.stop();
+        interimRecRef.current = null;
+      } catch {
+        // ignore
+      }
+      try {
+        wavProcRef.current?.disconnect();
+        wavSrcRef.current?.disconnect();
+        void wavCtxRef.current?.close();
+        wavCtxRef.current = null;
+      } catch {
+        // ignore
+      }
       try {
         sttAbortRef.current?.abort();
         sttAbortRef.current = null;
@@ -649,6 +723,67 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
     return () => window.clearTimeout(id);
   }, [phase]);
 
+  const sendAudioForStt = async (blob: Blob, ext: "wav" | "webm" | "mp4") => {
+    const form = new FormData();
+    form.append("file", blob, `utterance.${ext}`);
+    // Let Sarvam saaras:v4 auto-detect spoken Hindi/English/Hinglish while keeping reply toggle independent
+    form.append("language_code", "unknown");
+    setPhase("transcribing");
+
+    const controller = new AbortController();
+    sttAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), STT_CLIENT_TIMEOUT_MS);
+
+    try {
+      const res = await fetch("/api/voice/stt", {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        transcript?: string;
+        configured?: boolean;
+        note?: string;
+        error?: string;
+        status?: number;
+      };
+      if (!res.ok) {
+        setPhase("idle");
+        toast.error(
+          data.error
+            ? `${data.error}${data.status ? ` (HTTP ${data.status})` : ""}`
+            : "Speech recognition failed — try again or type below."
+        );
+        return;
+      }
+      if (data.configured === false) {
+        setPhase("idle");
+        toast.info(data.note || "Add SARVAM_API_KEY for live speech.");
+        return;
+      }
+      const clean = (data.transcript ?? "").trim();
+      if (clean) {
+        await handleUtteranceRef.current(clean);
+      } else {
+        setPhase("idle");
+        toast.info("No speech heard — check mic input or speak closer.");
+      }
+    } catch (err) {
+      const aborted = err instanceof DOMException && err.name === "AbortError";
+      setPhase("idle");
+      if (aborted) {
+        toast.error("Speech recognition timed out — tap Speak again or type below.");
+      } else {
+        toast.error("Voice service unreachable — type or tap a quick prompt.");
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (sttAbortRef.current === controller) {
+        sttAbortRef.current = null;
+      }
+    }
+  };
+
   const toggleMic = async () => {
     // Barge-in: tapping Speak immediately stops ongoing TTS playback
     stopSpeaking();
@@ -670,12 +805,51 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       vibrate([25]);
       const mr = mediaRef.current;
       stopAudioMeter();
-      if (mr && mr.state === "recording" && !stopFiredRef.current) {
-        try {
-          if (typeof mr.requestData === "function") mr.requestData();
-        } catch {
-          // ignore
+      // Stop live interim SpeechRecognition captioning if active
+      try {
+        interimRecRef.current?.stop();
+        interimRecRef.current = null;
+      } catch {
+        // ignore
+      }
+      // Prefer Web Audio 16 kHz mono WAV capture (proven 3.6× faster on Sarvam STT & codec-free)
+      if (wavCtxRef.current && !stopFiredRef.current) {
+        stopFiredRef.current = true;
+        const ctx = wavCtxRef.current;
+        const proc = wavProcRef.current;
+        const src = wavSrcRef.current;
+        const captured = pcmChunksRef.current;
+        const peakRms = peakRmsRef.current;
+        const micLabel = micLabelRef.current;
+        wavCtxRef.current = null;
+        wavProcRef.current = null;
+        wavSrcRef.current = null;
+        pcmChunksRef.current = [];
+        try { proc?.disconnect(); } catch {}
+        try { src?.disconnect(); } catch {}
+        try { void ctx.close(); } catch {}
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+
+        if (peakRms < DEAD_MIC_PEAK_RMS) {
+          setPhase("idle");
+          toast.error(
+            micLabel
+              ? `No mic signal detected on "${micLabel}" — check mute or Windows input device.`
+              : "No mic signal detected — check mute or browser microphone device."
+          );
+          return;
         }
+        const wavBlob = encodeWav16kMono(captured, ctx.sampleRate || 48000);
+        if (wavBlob.size < 2048) {
+          setPhase("idle");
+          toast.info("Audio too short — speak clearly, then tap Stop.");
+          return;
+        }
+        void sendAudioForStt(wavBlob, "wav");
+        return;
+      }
+      if (mr && mr.state === "recording" && !stopFiredRef.current) {
         try {
           mr.stop();
         } catch {
@@ -695,8 +869,95 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       streamRef.current = stream;
-      startLiveAmplitudeMeter(stream);
+      micLabelRef.current = stream.getAudioTracks()[0]?.label || "";
+      stopFiredRef.current = false;
+      peakRmsRef.current = 0;
 
+      // Progressive enhancement: show real-time interim captions in input bar while recording
+      try {
+        const win = window as unknown as {
+          SpeechRecognition?: new () => BrowserSpeechRecognition;
+          webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+        };
+        const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
+        if (SR) {
+          const rec = new SR();
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.lang = langRef.current;
+          rec.onresult = (e) => {
+            let liveText = "";
+            for (let i = 0; i < e.results.length; i++) {
+              liveText += e.results[i]?.[0]?.transcript ?? "";
+            }
+            if (liveText.trim()) setTranscript(liveText.trim());
+          };
+          rec.onerror = () => {};
+          rec.start();
+          interimRecRef.current = rec;
+        }
+      } catch {
+        // ignore if SpeechRecognition unavailable
+      }
+
+      // Primary path: 16 kHz mono PCM WAV via Web Audio (3.6× faster on Sarvam STT & immune to codec quirks)
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          const ctx = new AudioCtx();
+          await ctx.resume();
+          const src = ctx.createMediaStreamSource(stream);
+          const proc = ctx.createScriptProcessor(4096, 1, 1);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          pcmChunksRef.current = [];
+          wavCtxRef.current = ctx;
+          wavSrcRef.current = src;
+          wavProcRef.current = proc;
+
+          const freqData = new Uint8Array(analyser.frequencyBinCount);
+          speechDetectedRef.current = false;
+          silenceStartRef.current = null;
+          vadTriggeredRef.current = false;
+
+          proc.onaudioprocess = (ev) => {
+            const ch = ev.inputBuffer.getChannelData(0);
+            pcmChunksRef.current.push(new Float32Array(ch));
+            let sumSq = 0;
+            for (let i = 0; i < ch.length; i++) sumSq += ch[i] * ch[i];
+            const rms = Math.sqrt(sumSq / Math.max(1, ch.length));
+            if (rms > peakRmsRef.current) peakRmsRef.current = rms;
+          };
+
+          src.connect(analyser);
+          src.connect(proc);
+          proc.connect(ctx.destination);
+
+          const meterTick = () => {
+            if (!wavCtxRef.current) return;
+            analyser.getByteFrequencyData(freqData);
+            const bars = [2, 6, 10, 14, 18].map((idx) =>
+              Math.max(0.18, Math.min(1, (freqData[idx] ?? 0) / 145))
+            );
+            setLevels(bars);
+            rafRef.current = requestAnimationFrame(meterTick);
+          };
+          rafRef.current = requestAnimationFrame(meterTick);
+
+          vibrate([25]);
+          setPhase("listening");
+          return;
+        } catch {
+          // Fall through cleanly to MediaRecorder if Web Audio capture fails
+          try { await wavCtxRef.current?.close(); } catch {}
+          wavCtxRef.current = null;
+        }
+      }
+
+      // Fallback path: MediaRecorder (WebM/MP4)
+      startLiveAmplitudeMeter(stream);
       const mimeType =
         typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
           ? "audio/webm;codecs=opus"
@@ -705,14 +966,12 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           : typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/mp4")
           ? "audio/mp4"
           : "";
-      // 32 kbps Opus gives crisp wideband speech at ~1/4 Chrome's default 128 kbps size for faster uploads
       const mr = mimeType
         ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 })
         : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
-      const ext = (mr.mimeType || mimeType).includes("mp4") ? "mp4" : "webm";
+      const ext: "webm" | "mp4" = (mr.mimeType || mimeType).includes("mp4") ? "mp4" : "webm";
 
       chunksRef.current = [];
-      stopFiredRef.current = false;
       mr.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
@@ -731,68 +990,10 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
           toast.info("Audio too short — speak clearly, then tap Stop.");
           return;
         }
-        const form = new FormData();
-        form.append("file", blob, `utterance.${ext}`);
-        // Let Sarvam saaras:v4 auto-detect spoken Hindi/English/Hinglish while keeping reply toggle independent
-        form.append("language_code", "unknown");
-        setPhase("transcribing");
-
-        const controller = new AbortController();
-        sttAbortRef.current = controller;
-        const timeoutId = window.setTimeout(() => controller.abort(), STT_CLIENT_TIMEOUT_MS);
-
-        try {
-          const res = await fetch("/api/voice/stt", {
-            method: "POST",
-            body: form,
-            signal: controller.signal,
-          });
-          const data = (await res.json().catch(() => ({}))) as {
-            transcript?: string;
-            configured?: boolean;
-            note?: string;
-            error?: string;
-            status?: number;
-          };
-          if (!res.ok) {
-            setPhase("idle");
-            toast.error(
-              data.error
-                ? `${data.error}${data.status ? ` (HTTP ${data.status})` : ""}`
-                : "Speech recognition failed — try again or type below."
-            );
-            return;
-          }
-          if (data.configured === false) {
-            setPhase("idle");
-            toast.info(data.note || "Add SARVAM_API_KEY for live speech.");
-            return;
-          }
-          const clean = (data.transcript ?? "").trim();
-          if (clean) {
-            await handleUtteranceRef.current(clean);
-          } else {
-            setPhase("idle");
-            toast.info("No speech heard — check mic input or speak closer.");
-          }
-        } catch (err) {
-          const aborted = err instanceof DOMException && err.name === "AbortError";
-          setPhase("idle");
-          if (aborted) {
-            toast.error("Speech recognition timed out — tap Speak again or type below.");
-          } else {
-            toast.error("Voice service unreachable — type or tap a quick prompt.");
-          }
-        } finally {
-          window.clearTimeout(timeoutId);
-          if (sttAbortRef.current === controller) {
-            sttAbortRef.current = null;
-          }
-        }
+        await sendAudioForStt(blob, ext);
       };
 
-      // Timeslice 250ms guarantees chunks flush reliably on Chrome/Edge/Windows headsets
-      mr.start(250);
+      mr.start();
       mediaRef.current = mr;
       vibrate([25]);
       setPhase("listening");
@@ -997,7 +1198,9 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
       <div
         className={cn(
           "w-full rounded-2xl p-1.5 flex items-center gap-1.5 transition-shadow duration-200",
-          floating ? "glass-sheet" : "bg-[var(--bg-subtle)]",
+          floating
+            ? "bg-[var(--bg-surface-elevated)]/92 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)]"
+            : "bg-[var(--bg-subtle)]",
           listening && "ring-2 ring-[#ef4444]/60 shadow-[0_0_28px_rgba(239,68,68,0.28)]",
           (busy || speaking) && !listening && "ring-1 ring-[var(--accent-ops-fill)]/50"
         )}

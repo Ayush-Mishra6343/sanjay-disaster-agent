@@ -383,7 +383,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile bottom pill nav with real icons, spring layoutId & safe-area inset */}
       <nav
-        className="no-print sm:hidden fixed inset-x-2 z-40 glass-sheet rounded-2xl grid grid-cols-6 p-1 isolate"
+        className="no-print sm:hidden fixed inset-x-2 z-40 rounded-2xl grid grid-cols-6 p-1 isolate bg-[var(--bg-surface-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)]"
         style={{ bottom: "max(10px, env(safe-area-inset-bottom))" }}
       >
         {NAV_ITEMS.map(({ href, short, icon: Icon }) => {
