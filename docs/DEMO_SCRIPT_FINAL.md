@@ -26,10 +26,11 @@
 
 ---
 
-### `0:16–0:32` · Scene 2 — From Chaos to the Live 3D Kanpur Map
-- **Visual (B-ROLL #3 — Ambulance Racing → Match-Cut):** Low tracking shot of an Indian ambulance speeding down cracked asphalt with flashing beacons → match-cut into **LIVE SCREEN RECORDING (`/`)** zooming smoothly into the 3D central Kanpur map showing all 5 real hospitals (`Madhuraj`, `LLR`, `Mariampur`, `Regency`, `Fortune`) + tags `SJ-044`, `SJ-019`, `SJ-043`.
+### `0:16–0:32` · Scene 2 — From Chaos to the Live 3D Kanpur Map *(Multi-Patient Pop-Up Scale Shot)*
+- **Visual (B-ROLL #3 — Ambulance Racing → Match-Cut):** Low tracking shot of an Indian ambulance speeding down cracked asphalt with flashing beacons → match-cut into **LIVE SCREEN RECORDING (`/`)** wide aerial view of the **entire 3D Kanpur map** (`All Tags (3D)`): patient pins pop up one by one in rapid succession across Govind Nagar, Swaroop Nagar, Tilak Nagar, Kakadeo, and Moti Jheel (`SJ-042`, `SJ-019`, `SJ-043`, `SJ-044`, `SJ-045`…) with soft sonar rings pulsing beside all 5 real hospitals (`Madhuraj`, `LLR`, `Mariampur`, `Regency`, `Fortune`), then the camera zooms smoothly in on **`SJ-044`** (`Track SJ-044`).
+- **Audio / SFX:** Subtle staggered radar/ping ticks as each patient tag pops onto Kanpur → gentle whoosh into the `SJ-044` zoom.
 - **VOICEOVER:**
-  > "Meet **SANJAY** — a multilingual disaster-response agent built so no one disappears in the rush between rubble and rescue. Right here is central Kanpur — real streets, real buildings, five real hospitals. And even if a responder's phone can't render 3D maps, SANJAY switches cleanly into a tactical list view so dispatch never stops. *(Beat.)* Let's follow one unconscious survivor, from the street all the way home."
+  > "Meet **SANJAY** — a multilingual disaster-response agent built so no one disappears in the rush between rubble and rescue. Right here is central Kanpur — real streets, real buildings, five real hospitals. As calls pour in across the city, every survivor appears live on one map so dispatch sees the whole disaster at once. And even if a responder's phone can't render 3D maps, SANJAY switches cleanly into a tactical list view so dispatch never stops. *(Beat.)* Now let's zoom into one unconscious survivor — from the street all the way home."
 
 ---
 
