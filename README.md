@@ -9,7 +9,7 @@
 <br />
 
 [![Live Production](https://img.shields.io/badge/LIVE_DEMO-sanjay--disaster--agent.vercel.app-059669?style=for-the-badge)](https://sanjay-disaster-agent.vercel.app)
-[![CI](https://github.com/Ayush-Mishra6343/sanjay-disaster-agent/actions/workflows/ci.yml/badge.svg?style=for-the-badge)](https://github.com/Ayush-Mishra6343/sanjay-disaster-agent/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/Ayush-Mishra6343/sanjay-disaster-agent/ci.yml?branch=master&style=for-the-badge&label=CI)](https://github.com/Ayush-Mishra6343/sanjay-disaster-agent/actions/workflows/ci.yml)
 [![Tests](https://img.shields.io/badge/LIVE_TESTS-44%2F44_PASSING-059669?style=for-the-badge)](#verification-and-benchmarks)
 <br />
 [![Indic Speech](https://img.shields.io/badge/SARVAM_SPEECH-23_STT_%2F_11_TTS-6D28D9?style=for-the-badge)](#multilingual-voice-pipeline)
@@ -20,6 +20,7 @@
 <br />
 
 **[Live App](https://sanjay-disaster-agent.vercel.app)** &nbsp;|&nbsp;
+**[Demo Video](https://drive.google.com/drive/folders/1mOB7Tpia3mLEPtEzUeufgmZkwMFgcmYw?usp=sharing)** &nbsp;|&nbsp;
 **[Architecture](#system-architecture)** &nbsp;|&nbsp;
 **[Voice Pipeline](#multilingual-voice-pipeline)** &nbsp;|&nbsp;
 **[Live Captures](#feature-walkthrough)** &nbsp;|&nbsp;
