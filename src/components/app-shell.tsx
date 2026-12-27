@@ -169,7 +169,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="text-xs font-bold tracking-[0.14em] uppercase">SANJAY</span>
           </Link>
 
-          <nav className="hidden sm:flex items-center gap-0.5 text-xs font-medium isolate">
+          <nav aria-label="Main navigation" className="hidden sm:flex items-center gap-0.5 text-xs font-medium isolate">
             {NAV_ITEMS.map(({ href, label }) => {
               const active =
                 pathname === href || (href === "/" && pathname === "/command");
@@ -177,6 +177,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={href}
                   href={href}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
                     "relative rounded-full px-3 py-1.5 transition-colors duration-150 whitespace-nowrap active:scale-[0.97]",
                     active
@@ -381,7 +382,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile bottom pill nav with real icons, spring layoutId & safe-area inset */}
       <nav
-        className="no-print sm:hidden fixed inset-x-2 z-40 rounded-2xl grid grid-cols-6 p-1 isolate bg-[var(--bg-surface-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)]"
+        aria-label="Mobile navigation"
+        className="no-print sm:hidden fixed inset-x-2 z-40 rounded-2xl grid grid-cols-5 p-1 isolate bg-[var(--bg-surface-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)]"
         style={{ bottom: "max(10px, env(safe-area-inset-bottom))" }}
       >
         {NAV_ITEMS.map(({ href, short, icon: Icon }) => {
@@ -390,8 +392,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={href}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors active:scale-[0.96]",
+                "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors active:scale-[0.96]",
                 active
                   ? "text-[var(--text-primary)] font-semibold"
                   : "text-[var(--text-muted)]"

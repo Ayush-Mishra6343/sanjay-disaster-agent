@@ -220,37 +220,60 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  let skippedArrived = 0;
   if (caseList.length > 0) {
-    const { error: cErr } = await sb.from("rescue_cases").upsert(
-      caseList.map((c) => ({
-        tag_id: c.tagId.toUpperCase(),
-        triage: c.triage,
-        status: c.status,
-        alert_version: c.alertVersion,
-        requires_fresh_ack: c.requiresFreshAck,
-        assigned_hospital_id: c.assignedHospitalId,
-        recommended_hospital_id: c.recommendedHospitalId,
-        lat: c.lat,
-        lng: c.lng,
-        gps_accuracy_m: c.accuracyM,
-        gps_source: c.source,
-        landmark: sanitizeUserText(c.landmark, 160),
-        consciousness: sanitizeUserText(c.consciousness, 40),
-        arrived_hospital: c.arrivedHospital ? sanitizeUserText(c.arrivedHospital, 120) : null,
-        arrived_confirmed_by: c.arrivedConfirmedBy
-          ? sanitizeUserText(c.arrivedConfirmedBy, 80)
-          : null,
-      })),
-      { onConflict: "tag_id" }
+    // Protect completed QR-verified arrivals from being overwritten or regressed by stale batch syncs
+    const tagIds = caseList.map((c) => c.tagId.toUpperCase());
+    const { data: existingRows } = await sb
+      .from("rescue_cases")
+      .select("tag_id,status")
+      .in("tag_id", tagIds);
+    const verifiedSet = new Set(
+      (existingRows ?? [])
+        .filter((row) => row.status === "ARRIVED_QR_VERIFIED")
+        .map((row) => String(row.tag_id).toUpperCase())
     );
-    if (cErr) {
-      return secureJson({ error: "Failed to persist cases" }, { status: 500 });
+    const safeCases = caseList.filter((c) => {
+      if (verifiedSet.has(c.tagId.toUpperCase()) && c.status !== "ARRIVED_QR_VERIFIED") {
+        skippedArrived += 1;
+        return false;
+      }
+      return true;
+    });
+
+    if (safeCases.length > 0) {
+      const { error: cErr } = await sb.from("rescue_cases").upsert(
+        safeCases.map((c) => ({
+          tag_id: c.tagId.toUpperCase(),
+          triage: c.triage,
+          status: c.status,
+          alert_version: c.alertVersion,
+          requires_fresh_ack: c.requiresFreshAck,
+          assigned_hospital_id: c.assignedHospitalId,
+          recommended_hospital_id: c.recommendedHospitalId,
+          lat: c.lat,
+          lng: c.lng,
+          gps_accuracy_m: c.accuracyM,
+          gps_source: c.source,
+          landmark: sanitizeUserText(c.landmark, 160),
+          consciousness: sanitizeUserText(c.consciousness, 40),
+          arrived_hospital: c.arrivedHospital ? sanitizeUserText(c.arrivedHospital, 120) : null,
+          arrived_confirmed_by: c.arrivedConfirmedBy
+            ? sanitizeUserText(c.arrivedConfirmedBy, 80)
+            : null,
+        })),
+        { onConflict: "tag_id" }
+      );
+      if (cErr) {
+        return secureJson({ error: "Failed to persist cases" }, { status: 500 });
+      }
     }
   }
 
   return secureJson({
     ok: true,
-    updatedCases: caseList.length,
+    updatedCases: caseList.length - skippedArrived,
+    skippedArrived,
     updatedHospitals: hospitalList.length,
   });
 }
