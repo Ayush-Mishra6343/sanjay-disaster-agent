@@ -34,47 +34,36 @@
   </defs>
 
   <g clip-path="url(#cardClip)">
-    <!-- Warm editorial drafting paper -->
     <rect width="920" height="340" fill="#FAF9F6"/>
     <rect width="920" height="340" fill="url(#paperGrid)"/>
 
-    <!-- Left typography block -->
     <g transform="translate(40, 42)">
-      <!-- Subtle pastel sage live pill -->
       <rect x="0" y="0" width="218" height="28" rx="14" fill="#E8F3EE" stroke="#B8DACB" stroke-width="1"/>
       <circle class="dot" cx="16" cy="14" r="4" fill="#1A634D"/>
       <text x="28" y="18.5" class="mono" font-size="11" font-weight="700" fill="#1A634D" letter-spacing="0.6">LIVE · KANPUR CORRIDOR</text>
 
-      <!-- Editorial display wordmark -->
       <text x="0" y="98" class="sans" font-size="68" font-weight="800" fill="#1A1D21" letter-spacing="1.5">SANJAY</text>
+      <rect x="2" y="114" width="96" height="4" rx="2" fill="#4A9E82"/>
 
-      <!-- Subtle patina rule -->
-      <rect x="2" y="114" width="96" height="4" rx="2" fill="#2A7B63"/>
-
-      <!-- Animated rotating subtitle (crisp readable 19px!) -->
       <g class="sans" font-size="19" font-weight="500">
         <text class="s1" x="0" y="152" fill="#2D333B">Every survivor deserves a way back home.</text>
         <text class="s2" x="0" y="152" fill="#1E4E82">23 STT / 11 TTS voice · 289 ms safety guard.</text>
         <text class="s3" x="0" y="152" fill="#1A634D">Privacy-safe QR · zero public victim photos.</text>
       </g>
 
-      <!-- Calm factual description -->
       <text x="0" y="188" class="sans" font-size="13.5" fill="#59626E">Multilingual disaster triage, traffic-aware hospital routing,</text>
       <text x="0" y="207" class="sans" font-size="13.5" fill="#59626E">QR arrival verification, and durable-mark family search.</text>
 
-      <!-- Author credit line -->
       <line x1="0" y1="229" x2="442" y2="229" stroke="#E5E2DA" stroke-width="1"/>
       <text x="0" y="250" class="mono" font-size="11.5" font-weight="700" fill="#1A1D21">Team Amperial (Solo: Ayush Mishra)</text>
       <text x="0" y="268" class="mono" font-size="10.8" fill="#666D77">Cosmicraft AI Agent Hackathon 2026</text>
     </g>
 
-    <!-- Right dark Kanpur instrument inset (bridges paper README -> dark app!) -->
     <g clip-path="url(#mapClip)">
-      <rect x="526" y="22" width="372" height="296" fill="#0F1722"/>
+      <rect x="526" y="22" width="372" height="296" fill="#0B111A"/>
       <rect x="526" y="22" width="372" height="296" fill="url(#mapGrid)"/>
       <rect x="526" y="22" width="372" height="296" fill="url(#mapGlow)"/>
 
-      <!-- Radar rings -->
       <circle cx="712" cy="170" r="118" fill="none" stroke="#243244" stroke-width="1"/>
       <circle cx="712" cy="170" r="76" fill="none" stroke="#243244" stroke-width="1" stroke-dasharray="4 5"/>
       <g class="radar">
@@ -82,18 +71,12 @@
         <line x1="712" y1="170" x2="712" y2="52" stroke="#7FC9B0" stroke-width="1.2" opacity="0.65"/>
       </g>
 
-      <!-- Roads -->
       <path d="M540 248 L630 202 L712 170 L795 142 L884 102" fill="none" stroke="#304054" stroke-width="1.6"/>
       <path d="M590 70 L648 128 L712 170 L770 232 L836 286" fill="none" stroke="#304054" stroke-width="1.4"/>
-
-      <!-- Declined Madhuraj spur -->
       <path d="M758 228 L792 178 L828 160" fill="none" stroke="#D98A7A" stroke-width="2" stroke-dasharray="5 5" opacity="0.85"/>
-
-      <!-- Active glowing patina OSRM reroute (SJ-044 -> LLR) -->
       <path d="M758 228 L720 194 L688 156 L656 108" fill="none" stroke="#5EB094" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.22"/>
       <path class="route" d="M758 228 L720 194 L688 156 L656 108" fill="none" stroke="#8AD6BC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 
-      <!-- Secondary hospitals -->
       <circle cx="574" cy="122" r="4.5" fill="#94A3B8"/>
       <text x="574" y="140" text-anchor="middle" class="mono" font-size="10" fill="#CBD5E1">Fortune · 5b</text>
       <circle cx="604" cy="184" r="4.5" fill="#90BCE4"/>
@@ -101,28 +84,24 @@
       <circle cx="654" cy="264" r="4.5" fill="#8AD6BC"/>
       <text x="654" y="282" text-anchor="middle" class="mono" font-size="10" fill="#CBD5E1">Mariampur · 3b</text>
 
-      <!-- Madhuraj (0b declined) -->
       <circle cx="828" cy="160" r="5" fill="#E07B67"/>
       <rect x="780" y="130" width="104" height="22" rx="11" fill="#321B17" stroke="#D98A7A" stroke-width="1"/>
       <text x="832" y="145" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#F8C8BE">Madhuraj · 0b</text>
 
-      <!-- LLR (Accepted) -->
       <circle class="p2" cx="656" cy="108" r="6" fill="none" stroke="#8AD6BC" stroke-width="1.6"/>
       <circle cx="656" cy="108" r="6" fill="#5EB094" stroke="#E8F3EE" stroke-width="1.5"/>
       <rect x="614" y="72" width="88" height="23" rx="11.5" fill="#102B23" stroke="#8AD6BC" stroke-width="1"/>
       <text x="658" y="87.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#C7EBDD">LLR · 6m</text>
 
-      <!-- SJ-044 -->
       <circle class="p1" cx="758" cy="228" r="6" fill="none" stroke="#E07B67" stroke-width="2"/>
       <circle cx="758" cy="228" r="6.5" fill="#E07B67" stroke="#FFFFFF" stroke-width="1.5"/>
       <rect x="724" y="246" width="76" height="23" rx="11.5" fill="#3A1A15" stroke="#E07B67" stroke-width="1"/>
       <text x="762" y="261.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#FFFFFF">SJ-044</text>
 
-      <!-- Subtle inset label -->
       <rect x="540" y="34" width="166" height="22" rx="6" fill="#0B111A" fill-opacity="0.82" stroke="#334155" stroke-width="0.8"/>
       <text x="550" y="49" class="mono" font-size="9.5" fill="#94A3B8">CENTRAL KANPUR · OSM</text>
     </g>
-    <rect x="526" y="22" width="372" height="296" rx="12" fill="none" stroke="#D8D4CA" stroke-width="1"/>
+    <rect x="526" y="22" width="372" height="296" rx="12" fill="none" stroke="#E5E2DA" stroke-width="1"/>
     <rect x="0.75" y="0.75" width="918.5" height="338.5" rx="15.5" fill="none" stroke="#E5E2DA" stroke-width="1.5"/>
   </g>
 </svg>

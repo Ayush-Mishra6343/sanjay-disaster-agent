@@ -579,7 +579,9 @@ function FieldStudio() {
                     Restricted ID Vault (
                     {selectedZone
                       ? `${zoneIds.length} of ${activeCase.idTraits.length}`
-                      : `${activeCase.idTraits.length} clues`}
+                      : `${activeCase.idTraits.length} clue${
+                          activeCase.idTraits.length === 1 ? "" : "s"
+                        }`}
                     )
                   </span>
                   {vaultOpen ? (

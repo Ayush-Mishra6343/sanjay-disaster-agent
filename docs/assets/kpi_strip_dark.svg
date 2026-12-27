@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 134" width="920" height="134" role="img" aria-label="SANJAY Key Production Metrics">
+  <defs><style>.mono { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace; } .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }</style></defs>
+  <rect width="920" height="134" rx="14" fill="#11161F" stroke="#273142" stroke-width="1.2"/>
+  <g transform="translate(16, 16)">
+    <g transform="translate(0,0)">
+      <rect width="170" height="102" rx="10" fill="#161D29" stroke="#2A3548"/>
+      <rect width="170" height="5" rx="2.5" fill="#5EB094"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#8AD6BC">LIVE TESTS</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#F1F5F9">44/44</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#9AA7B8">26 core + 18 regr.</text>
+    </g>
+    <g transform="translate(180,0)">
+      <rect width="170" height="102" rx="10" fill="#161D29" stroke="#2A3548"/>
+      <rect width="170" height="5" rx="2.5" fill="#6D9ED1"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#9AC3EB">0-LLM GUARD</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#F1F5F9">289ms</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#9AA7B8">p50 negation split</text>
+    </g>
+    <g transform="translate(360,0)">
+      <rect width="170" height="102" rx="10" fill="#161D29" stroke="#2A3548"/>
+      <rect width="170" height="5" rx="2.5" fill="#9A82C9"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#C7B6E8">INDIC SPEECH</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#F1F5F9">23/11</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#9AA7B8">STT / TTS langs</text>
+    </g>
+    <g transform="translate(540,0)">
+      <rect width="170" height="102" rx="10" fill="#161D29" stroke="#2A3548"/>
+      <rect width="170" height="5" rx="2.5" fill="#C9A255"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#E5C682">OSRM ROUTE</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#F1F5F9">201ms</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#9AA7B8">p50 Kanpur ETA</text>
+    </g>
+    <g transform="translate(720,0)">
+      <rect width="168" height="102" rx="10" fill="#161D29" stroke="#2A3548"/>
+      <rect width="168" height="5" rx="2.5" fill="#D27E6B"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#F0A899">DECOY QR</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#F1F5F9">409</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#9AA7B8">682ms · fail-closed</text>
+    </g>
+  </g>
+</svg>

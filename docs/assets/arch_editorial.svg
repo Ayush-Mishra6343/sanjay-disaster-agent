@@ -11,11 +11,9 @@
   </defs>
   <rect width="920" height="720" rx="16" fill="#FAF9F6" stroke="#E5E2DA" stroke-width="1.5"/>
 
-  <!-- Header -->
   <text x="36" y="42" class="sans" font-size="21" font-weight="800" fill="#1A1D21">System Architecture Blueprint</text>
   <text x="36" y="66" class="sans" font-size="13.5" fill="#59626E">Four separated layers: client PWA, validated edge routes, AI proxies with guards, and RLS-isolated storage.</text>
 
-  <!-- BAND 1: CLIENT PWA (Powder Blue Pastel) -->
   <g transform="translate(36, 90)">
     <rect width="796" height="122" rx="12" fill="#E9F0F8" stroke="#BDD2EC" stroke-width="1.4"/>
     <text x="20" y="29" class="mono" font-size="12.5" font-weight="700" fill="#1E4E82">01 · CLIENT PWA (NEXT.JS 15 APP ROUTER)</text>
@@ -23,55 +21,45 @@
       <rect x="20" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#CFDDF0"/>
       <text x="32" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Live Map ( / )</text>
       <text x="32" y="88" font-size="12" fill="#59626E">3D Kanpur + 2D fallback</text>
-
       <rect x="212" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#CFDDF0"/>
       <text x="224" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Add Patient ( /field )</text>
       <text x="224" y="88" font-size="12" fill="#59626E">Photo, Body Chart, START</text>
-
       <rect x="404" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#CFDDF0"/>
       <text x="416" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Hospitals ( /hospital )</text>
       <text x="416" y="88" font-size="12" fill="#59626E">Accept, Ack v2, QR gate</text>
-
       <rect x="596" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#CFDDF0"/>
       <text x="608" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">/family · /tag · Offline</text>
       <text x="608" y="88" font-size="12" fill="#59626E">SW cache, jsQR, IDB queue</text>
     </g>
   </g>
 
-  <!-- Connector 1 -> 2 -->
   <line class="fv" x1="434" y1="214" x2="434" y2="244" stroke="#1E4E82" stroke-width="2.2"/>
   <polygon points="434,248 428,238 440,238" fill="#1E4E82"/>
   <text x="450" y="234" class="mono" font-size="11.5" font-weight="700" fill="#1E4E82">HTTPS JSON / multipart</text>
 
-  <!-- BAND 2: EDGE & API SECURITY (Warm Sand / Neutral Paper) -->
   <g transform="translate(36, 250)">
     <rect width="796" height="122" rx="12" fill="#FBF3E4" stroke="#E7D1A4" stroke-width="1.4"/>
     <text x="20" y="29" class="mono" font-size="12.5" font-weight="700" fill="#8A5E14">02 · EDGE &amp; API SECURITY (10 TYPED NEXT.JS ROUTES)</text>
     <g class="sans">
       <rect x="20" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#EADCB9"/>
       <text x="32" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Zod safeParse</text>
-      <text x="32" y="88" font-size="12" fill="#59626E">16–128 KB JSON (413)</text>
-
+      <text x="32" y="88" font-size="12" fill="#59626E">16-128 KB JSON (413)</text>
       <rect x="212" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#EADCB9"/>
       <text x="224" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Media Allowlists</text>
-      <text x="224" y="88" font-size="12" fill="#59626E">8 MB img · 10 MB aud</text>
-
+      <text x="224" y="88" font-size="12" fill="#59626E">8M b64 img (415) · 10M aud</text>
       <rect x="404" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#EADCB9"/>
       <text x="416" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">IP Rate Limits</text>
-      <text x="416" y="88" font-size="12" fill="#59626E">20–60 req/min (429)</text>
-
+      <text x="416" y="88" font-size="12" fill="#59626E">20-60 req/min (429)</text>
       <rect x="596" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#EADCB9"/>
       <text x="608" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Security Headers</text>
-      <text x="608" y="88" font-size="12" fill="#59626E">DENY, nosniff, HSTS</text>
+      <text x="608" y="88" font-size="12" fill="#59626E">DENY, nosniff, edge HSTS</text>
     </g>
   </g>
 
-  <!-- Connector 2 -> 3 -->
   <line class="fv" x1="434" y1="374" x2="434" y2="404" stroke="#1A634D" stroke-width="2.2"/>
   <polygon points="434,408 428,398 440,398" fill="#1A634D"/>
   <text x="450" y="394" class="mono" font-size="11.5" font-weight="700" fill="#1A634D">Validated &amp; sanitized input</text>
 
-  <!-- BAND 3: AGENT & AI PROXIES (Soft Sage Pastel) -->
   <g transform="translate(36, 410)">
     <rect width="796" height="122" rx="12" fill="#E8F3EE" stroke="#B8DACB" stroke-width="1.4"/>
     <text x="20" y="29" class="mono" font-size="12.5" font-weight="700" fill="#1A634D">03 · AGENT ORCHESTRATOR &amp; SERVER-ONLY AI PROXIES</text>
@@ -79,27 +67,22 @@
       <rect x="20" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#C8E1D6"/>
       <text x="32" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">0-LLM Guard</text>
       <text x="32" y="88" font-size="12" fill="#59626E">HI/EN negation (289 ms)</text>
-
       <rect x="212" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#C8E1D6"/>
       <text x="224" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">6-Tool Agent</text>
       <text x="224" y="88" font-size="12" fill="#59626E">maxTurns: 4 · 13 keys</text>
-
       <rect x="404" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#C8E1D6"/>
       <text x="416" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Gemini Vision</text>
       <text x="416" y="88" font-size="12" fill="#59626E">Injuries + vault traits</text>
-
       <rect x="596" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#C8E1D6"/>
       <text x="608" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Sarvam Speech</text>
       <text x="608" y="88" font-size="12" fill="#59626E">23 STT / 11 TTS langs</text>
     </g>
   </g>
 
-  <!-- Connector 3 -> 4 -->
   <line class="fv" x1="434" y1="534" x2="434" y2="564" stroke="#513880" stroke-width="2.2"/>
   <polygon points="434,568 428,558 440,558" fill="#513880"/>
   <text x="450" y="554" class="mono" font-size="11.5" font-weight="700" fill="#513880">Service-role write / OSRM query</text>
 
-  <!-- BAND 4: DATA & ROUTING (Dusty Lavender Pastel) -->
   <g transform="translate(36, 570)">
     <rect width="796" height="118" rx="12" fill="#EFEAF7" stroke="#D3C6EB" stroke-width="1.4"/>
     <text x="20" y="29" class="mono" font-size="12.5" font-weight="700" fill="#513880">04 · CLOUD STORAGE, RLS VAULT &amp; ROUTING SERVICES</text>
@@ -107,18 +90,15 @@
       <rect x="20" y="42" width="242" height="60" rx="8" fill="#FFFFFF" stroke="#DDD2F0"/>
       <text x="34" y="65" font-size="13.5" font-weight="700" fill="#1A1D21">Supabase Postgres (7 Tables)</text>
       <text x="34" y="86" font-size="12" fill="#59626E">5 operational · 2 vault revoked</text>
-
       <rect x="276" y="42" width="242" height="60" rx="8" fill="#FFFFFF" stroke="#DDD2F0"/>
       <text x="290" y="65" font-size="13.5" font-weight="700" fill="#1A1D21">OSRM Street Routing</text>
       <text x="290" y="86" font-size="12" fill="#59626E">Live Kanpur geometry (201 ms)</text>
-
       <rect x="532" y="42" width="244" height="60" rx="8" fill="#FFFFFF" stroke="#DDD2F0"/>
-      <text x="546" y="65" font-size="13.5" font-weight="700" fill="#1A1D21">Vercel Production Edge</text>
-      <text x="546" y="86" font-size="12" fill="#59626E">bom1 edge → iad1 serverless</text>
+      <text x="546" y="65" font-size="13.5" font-weight="700" fill="#1A1D21">Vercel Production Regions</text>
+      <text x="546" y="86" font-size="12" fill="#59626E">bom1 (3 voice) · iad1 (7 others)</text>
     </g>
   </g>
 
-  <!-- Right-margin vertical Realtime return loop -->
   <path class="fl" d="M 834 629 L 870 629 L 870 151 L 836 151" fill="none" stroke="#1E4E82" stroke-width="2.2"/>
   <polygon points="832,151 842,145 842,157" fill="#1E4E82"/>
   <text x="890" y="390" text-anchor="middle" transform="rotate(-90 890 390)" class="mono" font-size="11.2" font-weight="700" fill="#1E4E82">REALTIME PULSE · 250 ms DEBOUNCE · STATUS_RANK</text>

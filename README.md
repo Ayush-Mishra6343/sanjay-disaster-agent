@@ -1,16 +1,21 @@
 <div align="center">
 
-<!-- Animated self-contained vector hero banner (zero external CDN dependency) -->
-<img src="docs/assets/hero_banner.svg" alt="SANJAY: Every survivor deserves a way back home. Animated Kanpur radar and OSRM reroute corridor." width="100%" />
+<!-- Theme-aware editorial vector hero (adapts to GitHub Light and Dark mode) -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero_banner_dark.svg" />
+  <img src="docs/assets/hero_banner.svg" alt="SANJAY: Every survivor deserves a way back home. Kanpur radar and OSRM reroute corridor." width="100%" />
+</picture>
 
 <br />
 
 [![Live Production](https://img.shields.io/badge/LIVE_DEMO-sanjay--disaster--agent.vercel.app-059669?style=for-the-badge)](https://sanjay-disaster-agent.vercel.app)
+[![CI](https://github.com/Ayush-Mishra6343/sanjay-disaster-agent/actions/workflows/ci.yml/badge.svg?style=for-the-badge)](https://github.com/Ayush-Mishra6343/sanjay-disaster-agent/actions/workflows/ci.yml)
 [![Tests](https://img.shields.io/badge/LIVE_TESTS-44%2F44_PASSING-059669?style=for-the-badge)](#verification-and-benchmarks)
-[![API Routes](https://img.shields.io/badge/API_ROUTES-10_TYPED-0284C7?style=for-the-badge)](#api-surface-and-limits)
-[![Indic Speech](https://img.shields.io/badge/SARVAM_SPEECH-23_STT_%2F_11_TTS-7C3AED?style=for-the-badge)](#multilingual-voice-pipeline)
-[![Supabase RLS](https://img.shields.io/badge/SUPABASE-7_RLS_TABLES-10B981?style=for-the-badge&logo=supabase&logoColor=white)](#state-machine-and-database-rls)
-[![Next.js](https://img.shields.io/badge/NEXT.JS-15_APP_ROUTER-090D16?style=for-the-badge&logo=next.js)](https://nextjs.org)
+<br />
+[![Indic Speech](https://img.shields.io/badge/SARVAM_SPEECH-23_STT_%2F_11_TTS-6D28D9?style=for-the-badge)](#multilingual-voice-pipeline)
+[![Supabase RLS](https://img.shields.io/badge/SUPABASE-7_RLS_TABLES-0D9488?style=for-the-badge&logo=supabase&logoColor=white)](#state-machine-and-database-rls)
+[![Next.js](https://img.shields.io/badge/NEXT.JS-15_APP_ROUTER-334155?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org)
+[![License](https://img.shields.io/badge/LICENSE-MIT-1E4E82?style=for-the-badge)](LICENSE)
 
 <br />
 
@@ -25,7 +30,10 @@
 
 <br />
 
-<img src="docs/assets/kpi_strip.svg" alt="SANJAY live metrics: 44/44 passing tests, 289 ms 0-LLM safety guard, 23/11 Indic speech, 201 ms OSRM street ETA, 409 decoy QR block" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kpi_strip_dark.svg" />
+  <img src="docs/assets/kpi_strip.svg" alt="SANJAY live metrics: 44/44 passing tests (26 core + 18 regression), 289 ms 0-LLM safety guard, 23/11 Indic speech, 201 ms OSRM street ETA, 409 decoy QR block" width="100%" />
+</picture>
 
 </div>
 
@@ -42,26 +50,10 @@
 
 <br />
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
-
-## Quick Navigation
-
-| Section | What You Will Find |
-| :--- | :--- |
-| [The Problem](#the-problem) | The four disaster-response failure modes SANJAY fixes |
-| [Six Coordinated Modules](#six-coordinated-modules) | `DRISHTI`, `KAVACH`, `SAARTHI`, `VAANI`, `MUDRA`, and `SETU` |
-| [System Architecture](#system-architecture) | Animated 4-layer architecture map and all 7 app routes |
-| [State Machine and Database RLS](#state-machine-and-database-rls) | Exact 8-state `STATUS_RANK` machine and 5+2 Postgres vault separation |
-| [End-to-End Rescue Flow](#end-to-end-rescue-flow) | Verified `SJ-044` Mermaid sequence diagram |
-| [Multilingual Voice Pipeline](#multilingual-voice-pipeline) | Sarvam `saaras:v4` / `bulbul:v4-flash` and 0-LLM clause-scoped negation guard |
-| [Feature Walkthrough](#feature-walkthrough) | Live screenshots across intake, routing, voice, QR proof, and family search |
-| [API Surface and Limits](#api-surface-and-limits) | All 10 endpoints with exact rate limits, byte caps, and timeouts |
-| [Verification and Benchmarks](#verification-and-benchmarks) | `p50` latency chart, `44/44` live tests, `12/12` burst stability, page loads |
-| [Security and Guardrails](#security-and-guardrails) | Headers, RLS isolation, prompt-injection scrubbing, secret hygiene |
-| [Why 5 Hospitals, and How It Scales](#why-5-hospitals-and-how-it-scales) | `5 -> 50 -> 500+` facility progression and roadmap |
-| [Live vs. Simulated Disclosure](#live-vs-simulated-disclosure) | Transparent boundary between live integrations and demo feeds |
-
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider_pulse_dark.svg" />
+  <img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+</picture>
 
 ## The Problem
 
@@ -73,8 +65,6 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 | **Overloaded nearest ER** | Dispatching every ambulance to the closest hospital fills one ICU while open trauma beds minutes away stay unused. | Ranks all hospitals by trauma bed count, ICU status, and live OSRM road delays. Human dispatch approves every reroute before routing commits. |
 | **Noisy multilingual radio** | Field audio mixes Hindi, English, and regional languages. Naive LLM prompts turn questions or negations ("no vomiting") into fake alerts. | Runs a deterministic 0-LLM clause-scoped negation guard (`289 ms` p50) before LLM fallback across 23 STT and 11 TTS Indian languages. |
 | **Privacy loss during family search** | Posting casualty face photos exposes vulnerable patients, and mud degrades clothing clues. | Isolates identifying traits (tattoos, watches, bangles) inside a server-only Restricted ID Vault, ranks durable marks above clothing, masks callback numbers, and publishes zero victim photos. |
-
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
 
 ## Six Coordinated Modules
 
@@ -115,11 +105,17 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
   </tr>
 </table>
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider_pulse_dark.svg" />
+  <img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+</picture>
 
 ## System Architecture
 
-<img src="docs/assets/arch_editorial.svg" alt="4-layer System Architecture Blueprint showing Client PWA, 10 Typed API Routes with Edge Security, Agent and AI Proxies with 13-key Gemini pool, and Supabase Postgres 7 RLS tables plus OSRM" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arch_editorial_dark.svg" />
+  <img src="docs/assets/arch_editorial.svg" alt="4-layer System Architecture Blueprint showing Client PWA, 10 Typed API Routes with Edge Security, Agent and AI Proxies with 13-key Gemini pool, and Supabase Postgres 7 RLS tables plus OSRM" width="100%" />
+</picture>
 
 ### Registered Orchestrator Tools (Verified Live from `GET /api/health`)
 
@@ -144,11 +140,12 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 | `/tag` | **QR Wristbands** | Printable thermal receipts pairing the active patient with a real second patient tag from the live map (`SJ-042` or `SJ-019`). |
 | `/health` | **System Health** | Internal live API, model, key-pool count, and tool diagnostics (zero secret values exposed; hidden from primary responder navbar). |
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
-
 ## State Machine and Database RLS
 
-<img src="docs/assets/state_machine_editorial.svg" alt="8-state patient lifecycle (STATUS_RANK 0 to 6) and Supabase Postgres 5 operational plus 2 restricted vault RLS tables" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/state_machine_editorial_dark.svg" />
+  <img src="docs/assets/state_machine_editorial.svg" alt="8-state patient lifecycle (STATUS_RANK 0 to 6) with Rank 2 tie-break rule and Supabase Postgres 5 operational plus 2 restricted vault RLS tables" width="100%" />
+</picture>
 
 > [!NOTE]
 > Showing all **8 live states** from `src/lib/sanjay-store.tsx` (`CAPTURED` Rank 0 through `ARRIVED_QR_VERIFIED` Rank 6) and exact Postgres table names (`hospitals`, `rescue_cases`, `clinical_observations`, `agent_traces`, `family_inquiries`, plus revoked vault tables `id_traits` and `id_access_audit`).
@@ -158,75 +155,69 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 1. **Case-bound asynchronous vision:** In-flight `/api/vision` responses cancel or discard if `activeTagId` changes, preventing delayed results from attaching to another patient.
 2. **Idempotent bed reservation:** `hospitalAccept()` checks `reservedHospitalIds` before decrementing `traumaBeds` (`2` to `1` once). Repeat clicks never double-decrement beds; rerouting releases the prior hold.
 3. **Authoritative QR arrival gate:** `ARRIVED_QR_VERIFIED` requires prior acceptance, `Alert v2` ack (when active), matching `tagId`, and server `HTTP 200`. Failures never flip local arrival state.
-4. **Monotonic cloud sync:** `pullFromCloud()` in `src/lib/sanjay-store.tsx` enforces `STATUS_RANK` (`0` to `6`), preserves `priorStatus` across `DETERIORATION_UPDATE`, and defers overwrites while `hasPendingLocalPush` is active.
+4. **Monotonic cloud sync + Rank 2 tie-break:** `pullFromCloud()` in `src/lib/sanjay-store.tsx` enforces `STATUS_RANK` (`0` to `6`), blocks stale same-hospital `ALERT_SENT` snapshots from overwriting `HOSPITAL_DECLINED` at equal `alert_version`, preserves `priorStatus` across `DETERIORATION_UPDATE`, and defers overwrites while `hasPendingLocalPush` is active.
 5. **Server-side arrival overwrite guard:** `POST /api/cases` rejects any batch write attempting to downgrade an existing `ARRIVED_QR_VERIFIED` row (verified live: `skippedArrived: 1`).
 6. **Cross-device QR auto-promotion:** Scanning a wristband URL on a fresh phone renders the privacy-safe summary immediately and auto-promotes to the full live record (`matchedQrRef`) once cloud sync delivers it.
 7. **Zero fake decoy tags:** Mix-up checks pair the active patient against a real second tag from the live map (`SJ-042`, or `SJ-019` when viewing `SJ-042`).
-
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
 
 ## End-to-End Rescue Flow
 
 ```mermaid
 sequenceDiagram
-    actor R as Field Responder
-    participant F as Add Patient (/field)
-    participant A as Agent & Guards
-    participant D as Supabase Postgres
-    participant H as Hospital ER (/hospital)
-    actor Fam as Family (/family)
+    actor R as Responder
+    participant A as SANJAY & Guards
+    participant D as Postgres (RLS)
+    participant H as Hospital ER
 
-    R->>F: Click New Person (creates SJ-044) and attach photo
-    F->>A: POST /api/vision (case-bound)
-    A-->>F: Forehead laceration + AI suggests RED (ID clues vaulted)
-    R->>F: Confirm RED (human decision), then alert Madhuraj
-    F->>D: Debounced cloud push (250 ms)
+    R->>A: Create SJ-044, upload photo (/api/vision)
+    A-->>R: Forehead injury + AI suggests RED (ID clues vaulted)
+    R->>D: Confirm RED (human), alert Madhuraj
     H->>A: Madhuraj declines (0 beds, ICU full)
-    A-->>H: SAARTHI ranks 5 Kanpur hospitals via OSRM, recommends LLR
-    R->>H: Approve Reroute, then LLR clicks Accept Request (2 to 1 bed)
-    R->>A: Hindi Q1: Sanjay, kya ye aspatal pahunch gaye?
-    A-->>R: Not yet. Hospital accepted, QR confirmation pending.
+    A-->>H: SAARTHI ranks 5 hospitals via OSRM, recommends LLR
+    R->>H: Approve Reroute, LLR accepts (2 to 1 bed reserved)
+    R->>A: Hindi Q1: kya ye aspatal pahunch gaye?
+    A-->>R: Not yet. Accepted, QR confirmation pending.
     R->>A: No bleeding. The patient is unconscious.
-    A-->>H: 0-LLM clause guard (289 ms) fires Alert v2 (locks QR scanner)
-    H->>H: Acknowledge v2, scan SJ-042 (409 TAG_MISMATCH blocked)
-    H->>A: Scan SJ-044 via POST /api/agent/verify-qr (HTTP 200)
-    A-->>D: Lock ARRIVED_QR_VERIFIED + server timestamp (12:36:16 IST)
+    A-->>H: 0-LLM guard (289 ms) fires Alert v2 (locks QR)
+    H->>A: Ack v2, scan SJ-042 (409 TAG_MISMATCH)
+    H->>A: Scan SJ-044 (POST /api/agent/verify-qr, HTTP 200)
+    A-->>D: Lock ARRIVED_QR_VERIFIED (12:36:16 IST)
     R->>A: Repeat Hindi Q2
-    A-->>R: Yes. LLR Hospital confirmed arrival by QR at 12:36:16 IST.
-    Fam->>D: Search durable clues (no public photos, masked callback)
+    A-->>R: Yes. LLR confirmed arrival at 12:36:16 IST.
 ```
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider_pulse_dark.svg" />
+  <img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+</picture>
 
 ## Multilingual Voice Pipeline
 
 `VAANI` proxies **Sarvam AI** on the server so API keys never enter browser bundles:
-- **Speech-to-Text (`saaras:v4`):** **23** Indian languages via `POST /api/voice/stt` (`10 MB` cap, `7 s` timeout).
-- **Text-to-Speech (`bulbul:v4-flash`):** **11** Indian languages via `POST /api/voice/tts` (speaker allowlist, `2,000` char cap).
+- **Speech-to-Text (`saaras:v4`):** **23** Indian languages via `POST /api/voice/stt` (`10 MB` cap, `7 s` timeout, `preferredRegion = "bom1"`).
+- **Text-to-Speech (`bulbul:v4-flash`):** **11** Indian languages via `POST /api/voice/tts` (speaker allowlist, `2,000` char cap, `preferredRegion = "bom1"`).
 - **Orchestrator (`gemini-3-flash-preview`):** **13-key failover pool**, `maxTurns: 4`, grounded in live case records.
 
 ### Deterministic Clause-Scoped Safety Guard (`289 ms` p50, Zero LLM Wait)
 
 ```mermaid
-flowchart LR
-    U["Voice / Text Input"] --> S["sanitizeUserText<br/>strip injection and control chars"]
-    S --> Q{"Arrival Status<br/>Fast Path?"}
-    Q -->|"Yes"| DB["Read Live Case Record<br/>grounded HI/EN reply"]
-    Q -->|"No"| N{"Clause-Scoped<br/>Negation Split"}
-    N -->|"ulti nahi hui or question"| OK["Log safely, no escalation"]
+flowchart TD
+    U["Voice or Text Input"] --> S["sanitizeUserText<br/>strip injection & control chars"]
+    S --> Q{"Arrival Status Fast Path?"}
+    Q -->|"Yes"| DB["Read live case record<br/>grounded HI/EN reply"]
+    Q -->|"No"| N{"Clause-Scoped Negation Split"}
+    N -->|"ulti nahi hui / question"| OK["Log safely, no escalation"]
     N -->|"no bleeding, unconscious"| V2["Fire Alert v2<br/>lock QR until Ack"]
-    N -->|"Open-ended"| LLM["Gemini Orchestrator<br/>+ non-diagnostic guard"]
+    N -->|"Open-ended"| LLM["Gemini orchestrator<br/>non-diagnostic guard"]
 ```
 
 <img src="docs/assets/ui_vaani_picker.png" alt="Sarvam Multilingual language picker showing 23 STT and 11 TTS Indian languages on the Live Map VoiceBar" width="100%" />
-
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
 
 ## Feature Walkthrough
 
 ### 1. Field Intake, Zoomable Body Chart, and Restricted ID Vault (`/field`)
 
-<img src="docs/assets/ui_field_body.jpg" alt="Add Patient page showing SJ-044 forehead laceration, zoomable body chart, AI suggests RED banner, and Restricted ID Vault" width="100%" />
+<img src="docs/assets/ui_field_body.png" alt="Add Patient page showing SJ-044 forehead laceration, zoomable body chart, AI suggests RED banner, and Restricted ID Vault" width="100%" />
 
 `DRISHTI` maps visible injuries onto the interactive body chart. Clicking the forehead zooms in cleanly. `AI suggests RED` always waits for explicit human confirmation, and identifying clues stay locked inside the Restricted ID Vault.
 
@@ -238,18 +229,13 @@ After Madhuraj declines (`0 beds`, `ICU Full`), `SAARTHI` ranks all five central
 
 ### 3. Authoritative QR Arrival Proof (`409` Mismatch Block vs. Verified Receipt)
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/assets/ui_qr_mismatch.png" alt="Uploaded wrong QR wristband SJ-042 blocked with 409 TAG_MISMATCH" width="100%" />
-      <p align="center"><b>Wrong tag blocked:</b> uploaded QR PNG for <code>SJ-042</code> rejected with <code>409 TAG_MISMATCH</code>. Arrival is not recorded.</p>
-    </td>
-    <td width="50%">
-      <img src="docs/assets/ui_qr_verified.png" alt="Uploaded valid QR wristband SJ-044 verified with server timestamp 12:36:16 IST" width="100%" />
-      <p align="center"><b>Valid tag verified:</b> uploaded QR PNG for <code>SJ-044</code> confirmed with server receipt timestamp <code>12:36:16 IST</code>.</p>
-    </td>
-  </tr>
-</table>
+<img src="docs/assets/ui_qr_mismatch.png" alt="Uploaded wrong QR wristband SJ-042 blocked with 409 TAG_MISMATCH" width="100%" />
+<sub><b>Wrong tag blocked:</b> uploaded QR PNG for <code>SJ-042</code> rejected with <code>409 TAG_MISMATCH</code>. Arrival is not recorded.</sub>
+
+<br /><br />
+
+<img src="docs/assets/ui_qr_verified.png" alt="Uploaded valid QR wristband SJ-044 verified with server timestamp 12:36:16 IST" width="100%" />
+<sub><b>Valid tag verified:</b> uploaded QR PNG for <code>SJ-044</code> confirmed with server receipt timestamp <code>12:36:16 IST</code>.</sub>
 
 ### 4. Privacy-Safe Family Reunification (`SETU` at `/family`)
 
@@ -257,37 +243,39 @@ After Madhuraj declines (`0 beds`, `ICU Full`), `SAARTHI` ranks all five central
 
 Durable marks (tattoo, watch, silver bangle) rank above clothing clues (mud ruins shirts). Victim photos are never exposed publicly, every lead requires in-person verification, and logged callback phone numbers are masked (`98••••3210`).
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider_pulse_dark.svg" />
+  <img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+</picture>
 
 ## API Surface and Limits
 
 <details open>
-<summary><b>All 10 Typed Next.js App Router Endpoints (exact limits verified from source)</b></summary>
+<summary><b>All 10 Typed Next.js App Router Endpoints (verified against source)</b></summary>
 
-| Endpoint | Method | Rate Limit (per IP) | Payload / Media Cap | Timeout | Key Safeguard |
+| Endpoint | Method | Rate Limit (per IP) | Payload / Media Cap | Timeout | Region / Safeguard |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | `/api/health` | `GET` | none (read-only) | none | default | `no-store` JSON; reports 6 tools & key-pool size only |
 | `/api/cases` | `GET` / `POST` | `60/m` GET · `40/m` POST | `64 KB` JSON (`limit 100`) | default | Kanpur bounds, Zod, `ARRIVED_QR_VERIFIED` overwrite guard; vault excluded |
 | `/api/route-geometry` | `GET` | `45/m` | query coords | `5 s` | Returns `400` on missing/blank coords; corridor arc fallback |
-| `/api/agent` | `POST` | `30/m` | `128 KB` JSON (`413`) | default | 6-tool orchestrator, `maxTurns: 4`, Zod validation |
+| `/api/agent` | `POST` | `30/m` | `128 KB` JSON (`413`) | `maxDuration: 60` | 6-tool orchestrator, `maxTurns: 4`, Zod validation |
 | `/api/agent/verify-qr` | `POST` | `40/m` | `32 KB` JSON | default | Returns `409` on mismatch, missing hospital, or missing ack |
 | `/api/agent/reunify` | `POST` | `20/m` | `64 KB` JSON | default | Role check + `authMode` disclosure; durable marks first |
-| `/api/vision` | `POST` | `20/m` | `8 MB` image (`415`) | default | MIME allowlist, non-diagnostic output guard |
-| `/api/voice/ask` | `POST` | `35/m` | `32 KB` JSON | `15 s` | Injection scrub, 0-LLM clause negation guard |
-| `/api/voice/stt` | `POST` | `25/m` | `10 MB` audio (`415`) | `7 s` | Sarvam `saaras:v4` proxy (23 languages) |
-| `/api/voice/tts` | `POST` | `25/m` | `16 KB` JSON | `7 s` | Sarvam `bulbul:v4-flash` proxy (11 langs, speaker allowlist) |
+| `/api/vision` | `POST` | `20/m` | `8M` base64 chars (~6 MB bin) | `25 s` fetch / `60 s` max | Strict MIME allowlist (`415` on invalid type), non-diagnostic guard |
+| `/api/voice/ask` | `POST` | `35/m` | `32 KB` JSON | `12 s` fetch / `30 s` max | `bom1`; injection scrub, 0-LLM clause negation guard |
+| `/api/voice/stt` | `POST` | `25/m` | `10 MB` audio (`415`) | `7 s` fetch / `20 s` max | `bom1`; Sarvam `saaras:v4` proxy (23 languages) |
+| `/api/voice/tts` | `POST` | `25/m` | `16 KB` JSON | `7 s` fetch / `20 s` max | `bom1`; Sarvam `bulbul:v4-flash` proxy (11 langs, speaker allowlist) |
 
 </details>
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
-
 ## Verification and Benchmarks
 
-Measured directly against live production (`https://sanjay-disaster-agent.vercel.app`). Raw numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+Measured directly against live production (`https://sanjay-disaster-agent.vercel.app`). Full tables including p95/max live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
-<div align="center">
-  <img src="docs/assets/bench_editorial.svg" alt="Horizontal bar chart showing live production median latencies from 201 ms OSRM route to 1,443 ms Hindi STT" width="100%" />
-</div>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench_editorial_dark.svg" />
+  <img src="docs/assets/bench_editorial.svg" alt="Two-tier horizontal bar chart showing both fast deterministic/edge routes (201 ms to 1,443 ms) and generative AI/TTS calls (3,748 ms to 8,610 ms)" width="100%" />
+</picture>
 
 ### Automated & Live E2E Suites
 
@@ -307,32 +295,34 @@ Measured directly against live production (`https://sanjay-disaster-agent.vercel
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **p50 (median)** | `434 ms` | `638 ms` | `782 ms` | `323 ms` | `189 ms` | `280 ms` |
 
-*Routing note:* Vercel Hobby routes requests from `bom1` (Mumbai edge) to `iad1` (US East), adding roughly `0.7 to 1.2 s` per API hop. Direct Sarvam STT baseline without that hop measures `155 to 325 ms`.
+*Routing note:* Three voice routes (`voice/ask`, `voice/stt`, `voice/tts`) declare `preferredRegion = "bom1"`. Under Vercel Hobby, the remaining 7 routes execute in `iad1` (US East), adding roughly `0.7 to 1.2 s` per cross-ocean hop. Direct Sarvam STT baseline without that hop measures `155 to 325 ms`.
 
 </details>
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider_pulse_dark.svg" />
+  <img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+</picture>
 
 ## Security and Guardrails
 
 - **App-level HTTP headers (`next.config.ts`):** `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)`. Vercel enforces `Strict-Transport-Security` at the edge, and `secureJson()` sets `Cache-Control: no-store` on API JSON.
 - **Database isolation:** Supabase Row Level Security is enabled on all 7 tables. `id_traits` and `id_access_audit` are strictly revoked from `anon` (verified `HTTP 401`, Postgres code `42501`). All cloud writes execute server-side through `SUPABASE_SERVICE_ROLE_KEY`.
-- **AI & input defenses:** Zod `safeParse` validation, sliding-window per-IP rate limits (`20 to 60 req/min`), strict JSON/image/audio byte caps (`413`) and MIME allowlists (`415`), prompt-injection stripping (`sanitizeUserText()`), and non-diagnostic output enforcement (`enforceNonDiagnosticLanguage()`).
+- **AI & input defenses:** Zod `safeParse` validation, sliding-window per-IP in-memory rate limits (`20 to 60 req/min`), strict byte caps (`413`) and MIME allowlists (`415` on both `/api/vision` and `/api/voice/stt`), prompt-injection stripping (`sanitizeUserText()`), and non-diagnostic output enforcement (`enforceNonDiagnosticLanguage()`).
 - **Secret hygiene:** Gemini (`13`-key failover pool), Sarvam, and Supabase service role keys stay server-only and are gitignored in `.env.local`. Full git history scanned clean before making this repository public.
 - **Production auth readiness:** Fail-closed Supabase JWT RBAC is wired in `src/lib/security/auth-guard.ts` behind `SANJAY_ENFORCE_AUTH=true` (running in disclosed `demo_rbac_unverified` mode pending municipal SSO).
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
-
 ## Why 5 Hospitals, and How It Scales
 
-<img src="docs/assets/scale_editorial.svg" alt="Scalability infographic showing progression from 5 central Kanpur demo hospitals to 50+ city-wide facilities and 500+ multi-city state deployments" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/scale_editorial_dark.svg" />
+  <img src="docs/assets/scale_editorial.svg" alt="Scalability infographic showing progression from 5 central Kanpur demo hospitals to 50+ city-wide facilities and 500+ multi-city state deployments" width="100%" />
+</picture>
 
 Central Kanpur has dozens of hospitals and trauma clinics. The live demo seeds **5 major trauma nodes** (`Madhuraj`, `LLR`, `Mariampur`, `Regency`, `Fortune`) so bed counts, ICU status, decline flows, and OSRM road routes stay readable on one 3D screen during evaluation.
 
 - **Adding 50 or 500 hospitals requires zero code changes:** Hospitals are rows in the Postgres `hospitals` table (`id`, `lat`, `lng`, `trauma_beds_available`, `icu_full`, `traffic_status`). `score_hospitals_traffic` ranks any `N` records dynamically.
 - **City-to-state architecture:** Replace the Kanpur bounding box with `city_id` partitioning and PostGIS radius queries, switch per-hospital OSRM calls to batched `/table` ETA matrices, cluster MapLibre markers at low zoom, and pair PgBouncer pooling with Upstash Redis rate limits.
-
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
 
 ## Live vs. Simulated Disclosure
 
@@ -346,13 +336,16 @@ Central Kanpur has dozens of hospitals and trauma clinics. The live demo seeds *
 
 ## Scope of Improvement
 
-1. **Region pinning (`bom1`):** Move Vercel serverless functions from US East (`iad1`) to Mumbai (`bom1`) on Vercel Pro to cut roughly `0.7 to 1.2 s` per API hop.
+1. **Full Mumbai (`bom1`) pinning:** Extend `preferredRegion = "bom1"` beyond the 3 voice routes to the remaining 7 API routes on Vercel Pro to cut roughly `0.7 to 1.2 s` per hop.
 2. **Enforced staff authentication:** Enable `SANJAY_ENFORCE_AUTH=true` with hospital SSO and role-scoped JWTs for Restricted ID Vault reads.
 3. **Live external hospital and traffic feeds:** Replace simulated capacity and corridor delays with ABDM / HL7 FHIR HMIS integrations and live traffic APIs.
-4. **Edge hardening:** Move in-memory rate limits to Upstash Redis / WAF, add a MapLibre-safe `Content-Security-Policy` header, and enforce `Origin` checks on `POST` routes.
+4. **Edge hardening:** Move in-memory rate limits to Upstash Redis / WAF (so limits share state across cold serverless instances), add a MapLibre-safe `Content-Security-Policy` header, and enforce `Origin` checks on `POST` routes.
 5. **Field resilience:** Add vision schema-retry fallbacks, on-device triage inference for offline zones, and pilots with Bluetooth thermal wristband printers.
 
-<img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider_pulse_dark.svg" />
+  <img src="docs/assets/divider_pulse.svg" width="100%" alt="" />
+</picture>
 
 ## Local Setup
 
@@ -368,6 +361,8 @@ cp .env.example .env.local
 
 ```env
 GEMINI_API_KEY=your_gemini_key
+# Optional comma-separated failover pool (13 keys used in production)
+GEMINI_API_KEYS=key1,key2,key3
 SARVAM_API_KEY=your_sarvam_key
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
@@ -380,15 +375,15 @@ SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 npm run dev
 # In another shell:
 $env:SANJAY_TEST_URL = "http://localhost:3000"   # PowerShell (use export on bash/zsh)
-node scripts/test-agent.mjs
-node scripts/test-evaluator-regressions.mjs
+npm run test:agent
+npm run test:regressions
 ```
 
 ---
 
 <div align="center">
 
-**Team Amperial (Solo Entry)** · **Ayush Mishra**
+**Team Amperial (Solo Entry)** · **Ayush Mishra** · **MIT License**
 
 <sub>START Mass-Casualty Triage Protocol · OpenStreetMap &amp; OSRM · MapLibre GL JS · Health Icons · Sarvam AI · Google Gemini API · Supabase Postgres RLS</sub>
 

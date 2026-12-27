@@ -11,8 +11,20 @@ tsconfig.tsbuildinfo
 .env.*.local
 !.env.example
 
-# Machine-specific agent config & ECC skills (keep repo clean for teammates & GPT/Codex)
+# Machine-specific agent config, scratch files, & local media
 .agents/
+.vscode/
+recordings/
+~$*.pptx
+docs/*.pptx
+docs/HIGGSFIELD_SHOT_PACK.md
+docs/VIDEO_PRODUCTION_HANDOFF.md
+docs/VERCEL_ENV_COPY_PASTE.md
+docs/GPT_CODEX_HANDOFF.md
+docs/SESSION_HANDOFF.md
+docs/DEPLOY_CHECKLIST.md
+docs/tasks/
+GEMINI.md
 
 # Logs & OS noise
 *.log

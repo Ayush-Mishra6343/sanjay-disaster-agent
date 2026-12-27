@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" width="920" height="350" role="img" aria-label="Scalability progression from 5 to 50 to 500+ hospitals">
+  <defs><style>.sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace; }</style></defs>
+  <rect width="920" height="350" rx="16" fill="#11161F" stroke="#273142" stroke-width="1.5"/>
+  <text x="36" y="42" class="sans" font-size="21" font-weight="800" fill="#F1F5F9">Why 5 Hospitals Today, and How It Scales</text>
+  <text x="36" y="66" class="sans" font-size="13.5" fill="#9AA7B8">Hospitals are database rows in Postgres. Zero code hardcodes the hospital count.</text>
+
+  <g transform="translate(36, 94)" class="sans">
+    <rect width="266" height="220" rx="12" fill="#142235" stroke="#29466B" stroke-width="1.4"/>
+    <rect width="266" height="36" rx="10" fill="#1E4E82"/>
+    <text x="133" y="23" text-anchor="middle" class="mono" font-size="11.5" font-weight="700" fill="#FFFFFF">STAGE 1 · LIVE DEMO</text>
+    <text x="20" y="72" font-size="28" font-weight="800" fill="#F1F5F9">5 Hospitals</text>
+    <text x="20" y="96" font-size="13" font-weight="600" fill="#9AC3EB">Central Kanpur Trauma Nodes</text>
+    <text x="20" y="128" font-size="12.5" fill="#E2E8F0">· Legible on one 3D screen</text>
+    <text x="20" y="152" font-size="12.5" fill="#E2E8F0">· Live OSRM road geometry</text>
+    <text x="20" y="176" font-size="12.5" fill="#E2E8F0">· Madhuraj, LLR, Mariampur</text>
+    <text x="20" y="200" font-size="12.5" fill="#E2E8F0">· Regency &amp; Fortune</text>
+  </g>
+  <polygon points="322,204 310,196 310,212" fill="#9AA7B8"/>
+
+  <g transform="translate(327, 94)" class="sans">
+    <rect width="266" height="220" rx="12" fill="#132622" stroke="#265148" stroke-width="1.4"/>
+    <rect width="266" height="36" rx="10" fill="#1A634D"/>
+    <text x="133" y="23" text-anchor="middle" class="mono" font-size="11.5" font-weight="700" fill="#FFFFFF">STAGE 2 · CITY-WIDE</text>
+    <text x="20" y="72" font-size="28" font-weight="800" fill="#F1F5F9">50+ Facilities</text>
+    <text x="20" y="96" font-size="13" font-weight="600" fill="#8AD6BC">Zero Application Code Changes</text>
+    <text x="20" y="128" font-size="12.5" fill="#E2E8F0">· Insert rows in hospitals table</text>
+    <text x="20" y="152" font-size="12.5" fill="#E2E8F0">· Batch OSRM /table ETA matrix</text>
+    <text x="20" y="176" font-size="12.5" fill="#E2E8F0">· MapLibre marker clustering</text>
+    <text x="20" y="200" font-size="12.5" fill="#E2E8F0">· Dynamic N-hospital ranking</text>
+  </g>
+  <polygon points="613,204 601,196 601,212" fill="#9AA7B8"/>
+
+  <g transform="translate(618, 94)" class="sans">
+    <rect width="266" height="220" rx="12" fill="#262015" stroke="#564625" stroke-width="1.4"/>
+    <rect width="266" height="36" rx="10" fill="#8A5E14"/>
+    <text x="133" y="23" text-anchor="middle" class="mono" font-size="11.5" font-weight="700" fill="#FFFFFF">STAGE 3 · STATE / NDMA</text>
+    <text x="20" y="72" font-size="28" font-weight="800" fill="#F1F5F9">500+ Facilities</text>
+    <text x="20" y="96" font-size="13" font-weight="600" fill="#E5C682">Multi-City Production Stack</text>
+    <text x="20" y="128" font-size="12.5" fill="#E2E8F0">· city_id + PostGIS radius</text>
+    <text x="20" y="152" font-size="12.5" fill="#E2E8F0">· PgBouncer + Upstash Redis</text>
+    <text x="20" y="176" font-size="12.5" fill="#E2E8F0">· ABDM / HL7 FHIR bed feeds</text>
+    <text x="20" y="200" font-size="12.5" fill="#E2E8F0">· Full bom1 + SSO RBAC</text>
+  </g>
+</svg>

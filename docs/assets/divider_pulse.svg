@@ -6,5 +6,5 @@
     </style>
   </defs>
   <line x1="0" y1="7" x2="920" y2="7" stroke="#E5E2DA" stroke-width="1"/>
-  <rect class="tick" x="0" y="5.5" width="80" height="3" rx="1.5" fill="#5EB094" opacity="0.85"/>
+  <rect class="tick" x="0" y="5.5" width="80" height="3" rx="1.5" fill="#4A9E82" opacity="0.85"/>
 </svg>

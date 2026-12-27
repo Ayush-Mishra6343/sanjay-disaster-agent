@@ -953,8 +953,14 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               existing.alertVersion > (rc.alert_version || 1) ||
               (existing.alertVersion === (rc.alert_version || 1) &&
                 STATUS_RANK[existing.status] > STATUS_RANK[rc.status]);
+            const sameHospitalDeclineStale =
+              existing.status === "HOSPITAL_DECLINED" &&
+              rc.status === "ALERT_SENT" &&
+              existing.alertVersion === (rc.alert_version || 1) &&
+              existing.assignedHospitalId === rc.assigned_hospital_id;
             if (
               localAhead ||
+              sameHospitalDeclineStale ||
               (existing.status === "ARRIVED_QR_VERIFIED" && rc.status !== "ARRIVED_QR_VERIFIED") ||
               (existing.lastUpdatedAt && Number.isFinite(remoteUpdatedMs) && remoteUpdatedMs < lastLocalCaseEditMsRef.current)
             ) {

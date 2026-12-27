@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" role="img" aria-label="SANJAY: Every survivor deserves a way back home.">
+  <defs>
+    <clipPath id="cardClip"><rect x="0" y="0" width="920" height="340" rx="16"/></clipPath>
+    <clipPath id="mapClip"><rect x="526" y="22" width="372" height="296" rx="12"/></clipPath>
+    <pattern id="paperGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1A2230" stroke-width="0.7"/>
+    </pattern>
+    <pattern id="mapGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1E293B" stroke-width="0.7" opacity="0.65"/>
+    </pattern>
+    <radialGradient id="mapGlow" cx="55%" cy="48%" r="55%">
+      <stop offset="0%" stop-color="#3F8E77" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0E1520" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace; }
+      @keyframes dash { to { stroke-dashoffset: -40; } }
+      @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      @keyframes ping { 0% { r: 6; opacity: 0.9; } 100% { r: 24; opacity: 0; } }
+      @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      @keyframes t1 { 0%, 28% { opacity: 1; } 33%, 95% { opacity: 0; } 100% { opacity: 1; } }
+      @keyframes t2 { 0%, 30% { opacity: 0; } 35%, 62% { opacity: 1; } 67%, 100% { opacity: 0; } }
+      @keyframes t3 { 0%, 64% { opacity: 0; } 69%, 94% { opacity: 1; } 99%, 100% { opacity: 0; } }
+      .route { stroke-dasharray: 9 5; animation: dash 1.8s linear infinite; }
+      .radar { transform-origin: 712px 170px; animation: spin 9s linear infinite; }
+      .p1 { animation: ping 2.6s ease-out infinite; }
+      .p2 { animation: ping 2.6s ease-out 1.2s infinite; }
+      .dot { animation: blink 2s ease-in-out infinite; }
+      .s1 { animation: t1 10s ease-in-out infinite; }
+      .s2 { animation: t2 10s ease-in-out infinite; }
+      .s3 { animation: t3 10s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="920" height="340" fill="#11161F"/>
+    <rect width="920" height="340" fill="url(#paperGrid)"/>
+
+    <g transform="translate(40, 42)">
+      <rect x="0" y="0" width="218" height="28" rx="14" fill="#132622" stroke="#265148" stroke-width="1"/>
+      <circle class="dot" cx="16" cy="14" r="4" fill="#8AD6BC"/>
+      <text x="28" y="18.5" class="mono" font-size="11" font-weight="700" fill="#8AD6BC" letter-spacing="0.6">LIVE · KANPUR CORRIDOR</text>
+
+      <text x="0" y="98" class="sans" font-size="68" font-weight="800" fill="#F1F5F9" letter-spacing="1.5">SANJAY</text>
+      <rect x="2" y="114" width="96" height="4" rx="2" fill="#5EB094"/>
+
+      <g class="sans" font-size="19" font-weight="500">
+        <text class="s1" x="0" y="152" fill="#E2E8F0">Every survivor deserves a way back home.</text>
+        <text class="s2" x="0" y="152" fill="#9AC3EB">23 STT / 11 TTS voice · 289 ms safety guard.</text>
+        <text class="s3" x="0" y="152" fill="#8AD6BC">Privacy-safe QR · zero public victim photos.</text>
+      </g>
+
+      <text x="0" y="188" class="sans" font-size="13.5" fill="#9AA7B8">Multilingual disaster triage, traffic-aware hospital routing,</text>
+      <text x="0" y="207" class="sans" font-size="13.5" fill="#9AA7B8">QR arrival verification, and durable-mark family search.</text>
+
+      <line x1="0" y1="229" x2="442" y2="229" stroke="#253042" stroke-width="1"/>
+      <text x="0" y="250" class="mono" font-size="11.5" font-weight="700" fill="#F1F5F9">Team Amperial (Solo: Ayush Mishra)</text>
+      <text x="0" y="268" class="mono" font-size="10.8" fill="#8592A6">Cosmicraft AI Agent Hackathon 2026</text>
+    </g>
+
+    <g clip-path="url(#mapClip)">
+      <rect x="526" y="22" width="372" height="296" fill="#0B111A"/>
+      <rect x="526" y="22" width="372" height="296" fill="url(#mapGrid)"/>
+      <rect x="526" y="22" width="372" height="296" fill="url(#mapGlow)"/>
+
+      <circle cx="712" cy="170" r="118" fill="none" stroke="#243244" stroke-width="1"/>
+      <circle cx="712" cy="170" r="76" fill="none" stroke="#243244" stroke-width="1" stroke-dasharray="4 5"/>
+      <g class="radar">
+        <path d="M712 170 L712 52 A118 118 0 0 1 804 96 Z" fill="#6EB8A0" opacity="0.14"/>
+        <line x1="712" y1="170" x2="712" y2="52" stroke="#7FC9B0" stroke-width="1.2" opacity="0.65"/>
+      </g>
+
+      <path d="M540 248 L630 202 L712 170 L795 142 L884 102" fill="none" stroke="#304054" stroke-width="1.6"/>
+      <path d="M590 70 L648 128 L712 170 L770 232 L836 286" fill="none" stroke="#304054" stroke-width="1.4"/>
+      <path d="M758 228 L792 178 L828 160" fill="none" stroke="#D98A7A" stroke-width="2" stroke-dasharray="5 5" opacity="0.85"/>
+      <path d="M758 228 L720 194 L688 156 L656 108" fill="none" stroke="#5EB094" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.22"/>
+      <path class="route" d="M758 228 L720 194 L688 156 L656 108" fill="none" stroke="#8AD6BC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <circle cx="574" cy="122" r="4.5" fill="#94A3B8"/>
+      <text x="574" y="140" text-anchor="middle" class="mono" font-size="10" fill="#CBD5E1">Fortune · 5b</text>
+      <circle cx="604" cy="184" r="4.5" fill="#90BCE4"/>
+      <text x="598" y="202" text-anchor="middle" class="mono" font-size="10" fill="#CBD5E1">Regency · 4b</text>
+      <circle cx="654" cy="264" r="4.5" fill="#8AD6BC"/>
+      <text x="654" y="282" text-anchor="middle" class="mono" font-size="10" fill="#CBD5E1">Mariampur · 3b</text>
+
+      <circle cx="828" cy="160" r="5" fill="#E07B67"/>
+      <rect x="780" y="130" width="104" height="22" rx="11" fill="#321B17" stroke="#D98A7A" stroke-width="1"/>
+      <text x="832" y="145" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#F8C8BE">Madhuraj · 0b</text>
+
+      <circle class="p2" cx="656" cy="108" r="6" fill="none" stroke="#8AD6BC" stroke-width="1.6"/>
+      <circle cx="656" cy="108" r="6" fill="#5EB094" stroke="#E8F3EE" stroke-width="1.5"/>
+      <rect x="614" y="72" width="88" height="23" rx="11.5" fill="#102B23" stroke="#8AD6BC" stroke-width="1"/>
+      <text x="658" y="87.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#C7EBDD">LLR · 6m</text>
+
+      <circle class="p1" cx="758" cy="228" r="6" fill="none" stroke="#E07B67" stroke-width="2"/>
+      <circle cx="758" cy="228" r="6.5" fill="#E07B67" stroke="#FFFFFF" stroke-width="1.5"/>
+      <rect x="724" y="246" width="76" height="23" rx="11.5" fill="#3A1A15" stroke="#E07B67" stroke-width="1"/>
+      <text x="762" y="261.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#FFFFFF">SJ-044</text>
+
+      <rect x="540" y="34" width="166" height="22" rx="6" fill="#0B111A" fill-opacity="0.82" stroke="#334155" stroke-width="0.8"/>
+      <text x="550" y="49" class="mono" font-size="9.5" fill="#94A3B8">CENTRAL KANPUR · OSM</text>
+    </g>
+    <rect x="526" y="22" width="372" height="296" rx="12" fill="none" stroke="#273142" stroke-width="1"/>
+    <rect x="0.75" y="0.75" width="918.5" height="338.5" rx="15.5" fill="none" stroke="#273142" stroke-width="1.5"/>
+  </g>
+</svg>

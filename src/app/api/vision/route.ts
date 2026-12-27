@@ -85,9 +85,13 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanBase64 = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
-    const safeMime = ["image/jpeg", "image/png", "image/webp"].includes(mimeType)
-      ? mimeType
-      : "image/jpeg";
+    if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+      return secureJson(
+        { error: "Unsupported image MIME type. Use image/jpeg, image/png, or image/webp.", code: "UNSUPPORTED_MEDIA_TYPE" },
+        { status: 415 }
+      );
+    }
+    const safeMime = mimeType;
 
     const model = process.env.GEMINI_MODEL || "gemini-3-flash-preview";
     const upstream = await geminiFetchWithFailover(

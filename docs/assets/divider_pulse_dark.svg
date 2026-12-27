@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 14" width="920" height="14" role="presentation">
+  <defs>
+    <style>
+      @keyframes glide { 0% { x: 0; } 50% { x: 840; } 100% { x: 0; } }
+      .tick { animation: glide 7s ease-in-out infinite; }
+    </style>
+  </defs>
+  <line x1="0" y1="7" x2="920" y2="7" stroke="#253042" stroke-width="1"/>
+  <rect class="tick" x="0" y="5.5" width="80" height="3" rx="1.5" fill="#5EB094" opacity="0.85"/>
+</svg>
