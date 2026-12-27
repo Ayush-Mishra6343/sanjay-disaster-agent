@@ -31,9 +31,9 @@ Extract TWO things immediately and concisely — NO duplicate items, NO walls of
    - NEVER diagnose internal injuries, fractures, or definitive medical severity.
    - Do NOT repeat "human confirmation required" inside every note.
 
-3. SUGGESTED TRIAGE: "RED" (head/face/heavy bleeding or appears unconscious), "AMBER" (moderate visible limb injury), or "GREEN" (minor scrape/intact).
+3. SUGGESTED TRIAGE (visual red-flag pre-screen only — responder must verify ABC / START vitals): "RED" (head/face/heavy bleeding or appears unconscious), "AMBER" (moderate visible limb injury), or "GREEN" (minor scrape/intact).
 
-Return strict JSON:
+Return strict JSON (optional "box" field uses normalized 0..1000 coordinates framing the visible wound/fluid mark; omit if unsure):
 {
   "personProfile": {
     "summaryLine": "one crisp sentence",
@@ -44,11 +44,10 @@ Return strict JSON:
     "apparentBuild": "adult/child, build"
   },
   "suggestedTriage": "RED|AMBER|GREEN",
-  "triageReason": "max 12 words e.g. Visible head/face bleeding; appears unresponsive",
+  "triageReason": "max 12 words e.g. Visible head/face bleeding; verify ABC/START vitals",
   "observations": [
     { "bodyZone": "head|neck|chest|abdomen|pelvis|left-shoulder|right-shoulder|left-forearm|right-forearm|left-hand|right-hand|left-thigh|right-thigh|left-shin|right-shin|upper-back|lower-back", "label": "short unique title", "severityFlag": "RED_FLAG|CAUTION|INFO", "notes": "1 concise sentence", "box": [ymin, xmin, ymax, xmax] }
   ],
-  Note: "box" is normalized 0..1000 coordinates framing the visible wound/fluid mark on the image (omit if unsure).
   "idTraits": [
     { "category": "appearance|clothing|tattoo|scar|birthmark|watch|jewelry", "bodyZone": "same enum", "description": "short objective clue", "color": "color", "conditionNote": "optional e.g. bloodstained / muddy" }
   ]
@@ -110,8 +109,7 @@ export async function POST(req: NextRequest) {
           temperature: 0.1,
         },
       },
-      25_000,
-      13
+      25_000
     );
 
     if (!upstream) {

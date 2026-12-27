@@ -958,7 +958,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               existing.status === "HOSPITAL_DECLINED" &&
               rc.status === "ALERT_SENT" &&
               existing.alertVersion === (rc.alert_version || 1) &&
-              existing.assignedHospitalId === rc.assigned_hospital_id;
+              (!rc.assigned_hospital_id ||
+                rc.assigned_hospital_id !== existing.recommendedHospitalId);
             if (
               localAhead ||
               sameHospitalDeclineStale ||
@@ -1122,6 +1123,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         .then((res) => {
           if (res.ok) {
             cloudPulseRef.current?.notify(clientIdRef.current);
+          } else if (res.status === 401 || res.status === 503) {
+            toast.warning("Cloud sync locked — tap Staff to enter passcode", {
+              id: "cloud-auth",
+            });
           }
         })
         .catch(() => {

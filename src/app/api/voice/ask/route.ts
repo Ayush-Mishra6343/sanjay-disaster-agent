@@ -402,8 +402,7 @@ Return STRICT JSON:
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: "application/json", temperature: 0.15 },
       },
-      12_000,
-      13
+      12_000
     );
     if (!upstream || !upstream.ok) {
       return secureJson({ engine: "deterministic", ...deterministicFallback(utterance, body) });

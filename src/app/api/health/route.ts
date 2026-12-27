@@ -36,7 +36,6 @@ export async function GET() {
       gemini: {
         configured: geminiKey,
         model: geminiModel,
-        keyPoolSize: keyPoolCount,
         mode: geminiKey ? "live_api" : "deterministic_fallback",
       },
       sarvam: {

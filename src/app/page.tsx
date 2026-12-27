@@ -165,6 +165,10 @@ export default function SpatialCommandHome() {
         );
         return;
       }
+      if (res.status === 401 || res.status === 503) {
+        toast.error("Tap Staff and enter passcode for server-side ID Match.");
+        return;
+      }
     } catch {
       // Offline fallback below
     }
@@ -431,7 +435,7 @@ export default function SpatialCommandHome() {
                   : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
               )}
             >
-              {activeCase.triage ?? "Needs triage"}
+              {activeCase.triage === "AMBER" ? "YELLOW" : activeCase.triage ?? "Needs triage"}
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">

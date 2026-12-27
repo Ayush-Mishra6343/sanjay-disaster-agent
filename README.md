@@ -198,7 +198,7 @@ sequenceDiagram
 `VAANI` proxies **Sarvam AI** on the server so API keys never enter browser bundles:
 - **Speech-to-Text (`saaras:v4`):** **23** Indian languages via `POST /api/voice/stt` (`10 MB` cap, `7 s` timeout, `preferredRegion = "bom1"`).
 - **Text-to-Speech (`bulbul:v4-flash`):** **11** Indian languages via `POST /api/voice/tts` (speaker allowlist, `2,000` char cap, `preferredRegion = "bom1"`).
-- **Orchestrator (`gemini-3-flash-preview`):** `maxTurns: 4`, grounded in live case records.
+- **Orchestrator (`gemini-3-flash-preview`, `gemini-3.1-flash-lite` fallback):** `maxTurns: 4`, grounded in live case records.
 
 ### Deterministic Clause-Scoped Safety Guard (`289 ms` p50, Zero LLM Wait)
 
@@ -377,6 +377,7 @@ SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 npm run dev
 # In another shell:
 $env:SANJAY_TEST_URL = "http://localhost:3000"   # PowerShell (use export on bash/zsh)
+$env:SANJAY_DEMO_PASSCODE = "your_passcode"
 npm run test:agent
 npm run test:regressions
 ```

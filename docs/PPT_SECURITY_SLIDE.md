@@ -19,13 +19,13 @@
 - **Server-authoritative gates:** `MUDRA` QR arrival requires hospital acceptance + Alert `v2` acknowledgement + server `200` (wrong tag blocked with `409` in `682 ms`). Allowlisted routes only.
 
 ### Column 2 — API, Edge & Privacy Hardening
-- **Validation & abuse caps on all 8 API routes:** Zod `safeParse`, per-IP rate limits (`20–45 req/min` → `429`), strict payload caps (`32–128 KB` JSON, `8 MB` image, `10 MB` audio + MIME allowlist → `413/415`).
+- **Validation & abuse caps on all 10 API routes:** Zod `safeParse`, per-IP rate limits (`20–60 req/min` → `429`), strict payload caps (`16–128 KB` JSON, `8M` base64 chars image, `10 MB` audio + MIME allowlist → `413/415`).
 - **Live HTTP security headers** (Vercel Production): `HSTS (preload)`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Cache-Control: no-store` on API JSON.
 - **Privacy separation:** Restricted ID Vault separates tattoos/watches/clothing from the public ER feed (`0` victim face photos on `/family`).
 - **Server-only secrets:** Vision & Voice API keys never enter browser bundles.
 
 ### Column 3 — Verified Today vs. Production Upgrade Path
-- **Verified live (`dd0040f`):**
+- **Verified live:**
   - `44/44` live automated checks (`26` agent/security + `18` evaluator regressions)
   - `12/12` parallel `/api/agent` burst (`0` crashes)
   - Full `SJ-044` E2E flow (`0` runtime/network errors)
