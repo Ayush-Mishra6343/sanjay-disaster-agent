@@ -21,6 +21,8 @@
   - `2426728` — Upgraded `QrScanner` (`BarcodeDetector` fast path + `jsQR` `attemptBoth` + center-65% crop + `1280×720` webcam fallback + `Upload QR Image` button) + `228px` `/tag` QRs with tag switcher
   - `25284ad` / `1297f01` — Smart privacy-safe URL QRs (`/hospital?qr=SJ-044%7CRED&h=...&s=...&v=...&lm=...`) + dedicated cross-device `Scanned Patient Wristband` card on `/hospital` so scanning `SJ-044` on a fresh phone never falls back to `SJ-042`
   - `9063c9f` — Removed internal `System Status` tab from primary responder navbar (`/health` route remains active)
+  - `f37cb4c` / `8c2d96c` — Added `/api/cases` batch sync + Realtime `cloud_updated` refresh pulse + `DEMO_LOCATION` enum fix in `supabase/schema.sql`; **live Postgres sync active** (`SUPABASE_SERVICE_ROLE_KEY` stored as Hidden Secret in Vercel Prod + Preview, `GET /api/cases` returns `configured: true`)
+  - `3e3ea26` — Cherry-picked safe wins from PR #4 (`src/lib/arrival-status.ts` 0 ms EN/HI arrival fast path, `AbortSignal.timeout(15_000)`, `ARRIVED_QR_VERIFIED` overwrite guard returning `skippedArrived: 1`, `aria-current="page"`, `min-h-11`, `grid-cols-5` mobile nav) while preserving visionOS frosted glass & live Supabase sync
 - **Test status (live against `https://sanjay-disaster-agent.vercel.app`):**
   - `scripts/test-agent.mjs`: **26/26 PASS**
   - `scripts/test-evaluator-regressions.mjs`: **18/18 PASS**

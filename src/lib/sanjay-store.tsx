@@ -595,6 +595,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     close: () => void;
   } | null>(null);
   const cloudPushTimerRef = useRef<number | null>(null);
+  const lastLocalCaseEditMsRef = useRef<number>(0);
   const agentSeqRef = useRef<number>(0);
   const agentAbortRef = useRef<AbortController | null>(null);
 
@@ -902,9 +903,12 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
         suppressNextCloudPushRef.current = true;
         suppressNextBroadcastRef.current = true;
+        const hasPendingLocalPush =
+          cloudPushTimerRef.current !== null ||
+          Date.now() - lastLocalCaseEditMsRef.current < 1500;
         setState((prev) => {
           const nextHospitals: Hospital[] =
-            remoteHosps.length > 0
+            !hasPendingLocalPush && remoteHosps.length > 0
               ? remoteHosps
                   .filter((h) => isValidKanpurCoord(h.lat, h.lng))
                   .map((h) => {
@@ -932,6 +936,30 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             const rc = remoteCaseMap.get(existing.tagId.toUpperCase());
             if (!rc) return existing;
             remoteCaseMap.delete(existing.tagId.toUpperCase());
+            // Never overwrite an active local workflow while a local mutation is pending or newer than the cloud row
+            if (hasPendingLocalPush) return existing;
+            const STATUS_RANK: Record<RescueCase["status"], number> = {
+              CAPTURED: 0,
+              HOSPITAL_QUERYING: 1,
+              ALERT_SENT: 2,
+              HOSPITAL_DECLINED: 2,
+              ACCEPTED: 3,
+              DETERIORATION_UPDATE: 4,
+              RE_ACKNOWLEDGED: 5,
+              ARRIVED_QR_VERIFIED: 6,
+            };
+            const remoteUpdatedMs = rc.updated_at ? Date.parse(rc.updated_at) : 0;
+            const localAhead =
+              existing.alertVersion > (rc.alert_version || 1) ||
+              (existing.alertVersion === (rc.alert_version || 1) &&
+                STATUS_RANK[existing.status] > STATUS_RANK[rc.status]);
+            if (
+              localAhead ||
+              (existing.status === "ARRIVED_QR_VERIFIED" && rc.status !== "ARRIVED_QR_VERIFIED") ||
+              (existing.lastUpdatedAt && Number.isFinite(remoteUpdatedMs) && remoteUpdatedMs < lastLocalCaseEditMsRef.current)
+            ) {
+              return existing;
+            }
             const keepArrived = existing.status === "ARRIVED_QR_VERIFIED";
             const nextStatus = keepArrived ? existing.status : rc.status;
             const validCoords = isValidKanpurCoord(rc.lat, rc.lng);
@@ -939,6 +967,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               ...existing,
               triage: rc.triage,
               status: nextStatus,
+              priorStatus:
+                nextStatus === "DETERIORATION_UPDATE"
+                  ? existing.priorStatus ?? (existing.status !== "DETERIORATION_UPDATE" ? existing.status : null)
+                  : null,
               alertVersion: Math.max(existing.alertVersion, rc.alert_version || 1),
               requiresFreshAck: keepArrived ? false : Boolean(rc.requires_fresh_ack),
               assignedHospitalId: rc.assigned_hospital_id,
@@ -1030,6 +1062,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    lastLocalCaseEditMsRef.current = Date.now();
     if (cloudPushTimerRef.current !== null) {
       window.clearTimeout(cloudPushTimerRef.current);
     }
@@ -1086,8 +1119,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         })
         .catch(() => {
           // Non-fatal: localStorage retains offline copy
+        })
+        .finally(() => {
+          cloudPushTimerRef.current = null;
         });
-    }, 650);
+    }, 250);
 
     return () => {
       if (cloudPushTimerRef.current !== null) {
