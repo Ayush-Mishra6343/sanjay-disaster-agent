@@ -10,7 +10,11 @@ export function passcodeHeader(): Record<string, string> {
 }
 
 export function promptForPasscode() {
-  const v = window.prompt("Staff passcode (leave empty to lock)");
+  const hint = (process.env.NEXT_PUBLIC_DEMO_PASSCODE_HINT || "").trim();
+  const label = hint
+    ? `Staff passcode for competition demo cloud sync (leave empty to lock):\nDemo code: ${hint}`
+    : "Staff passcode (leave empty to lock)";
+  const v = window.prompt(label, hint);
   if (v === null) return;
   if (v.trim()) window.localStorage.setItem(KEY, v.trim());
   else window.localStorage.removeItem(KEY);
