@@ -150,6 +150,43 @@ export function createBroadcastSync(
   };
 }
 
+export function subscribeToCloudPulse(
+  channelName: string,
+  onPulse: (senderId: string) => void
+): {
+  notify: (senderId: string) => void;
+  close: () => void;
+} {
+  const sb = getBrowserSupabase();
+  if (!sb || !isSupabaseConfigured()) {
+    return { notify: () => {}, close: () => {} };
+  }
+
+  const channel = sb.channel(`${channelName}-pulse`, {
+    config: { broadcast: { self: false } },
+  });
+
+  channel
+    .on("broadcast", { event: "cloud_updated" }, (msg) => {
+      const senderId = String((msg?.payload as { senderId?: string } | undefined)?.senderId ?? "");
+      onPulse(senderId);
+    })
+    .subscribe();
+
+  return {
+    notify: (senderId: string) => {
+      void channel.send({
+        type: "broadcast",
+        event: "cloud_updated",
+        payload: { senderId, at: Date.now() },
+      });
+    },
+    close: () => {
+      void sb.removeChannel(channel);
+    },
+  };
+}
+
 export async function pushHospitalUpdate(
   h: Hospital
 ): Promise<{ ok: boolean; mode: "supabase" | "local_only" }> {

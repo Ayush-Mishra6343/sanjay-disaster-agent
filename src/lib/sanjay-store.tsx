@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import {
   createBroadcastSync,
   redactCasesForBroadcast,
+  subscribeToCloudPulse,
   type LiveStateEnvelope,
 } from "./sanjay-sync";
 
@@ -587,6 +588,13 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     close: () => void;
     active: boolean;
   } | null>(null);
+  const cloudActiveRef = useRef<boolean>(false);
+  const suppressNextCloudPushRef = useRef<boolean>(false);
+  const cloudPulseRef = useRef<{
+    notify: (senderId: string) => void;
+    close: () => void;
+  } | null>(null);
+  const cloudPushTimerRef = useRef<number | null>(null);
   const agentSeqRef = useRef<number>(0);
   const agentAbortRef = useRef<AbortController | null>(null);
 
@@ -818,6 +826,276 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       broadcastRef.current = null;
     };
   }, [hydrated]);
+
+  // Live cloud Postgres hydration & refresh signal via /api/cases (auto-activates when SUPABASE_SERVICE_ROLE_KEY is set on server)
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+
+    const pullFromCloud = async () => {
+      try {
+        const res = await fetch("/api/cases", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          configured?: boolean;
+          hospitals?: Array<{
+            id: string;
+            name: string;
+            short_name: string;
+            lat: number;
+            lng: number;
+            trauma_beds_available: number;
+            icu_full: boolean;
+            status: Hospital["status"];
+            decline_reason?: string | null;
+            eta_minutes: number;
+            traffic_status?: TrafficStatus | null;
+            traffic_delay_min?: number | null;
+            corridor_name?: string | null;
+          }>;
+          cases?: Array<{
+            tag_id: string;
+            triage: TriageLevel;
+            status: RescueCase["status"];
+            alert_version: number;
+            requires_fresh_ack: boolean;
+            assigned_hospital_id: string | null;
+            recommended_hospital_id: string | null;
+            lat: number;
+            lng: number;
+            gps_accuracy_m?: number | null;
+            gps_source?: LocationState["source"] | null;
+            landmark?: string | null;
+            consciousness?: string | null;
+            arrived_at?: string | null;
+            arrived_hospital?: string | null;
+            arrived_confirmed_by?: string | null;
+            updated_at?: string | null;
+          }>;
+        };
+
+        if (!data.configured || cancelled) {
+          cloudActiveRef.current = false;
+          return;
+        }
+        cloudActiveRef.current = true;
+
+        const remoteHosps = data.hospitals ?? [];
+        const remoteCases = data.cases ?? [];
+        if (remoteHosps.length === 0 && remoteCases.length === 0) return;
+
+        const ALLOWED_CONSCIOUSNESS = new Set<RescueCase["consciousness"]>([
+          "Unknown",
+          "Alert",
+          "Verbal",
+          "Pain",
+          "Unresponsive",
+          "Brief LOC",
+        ]);
+        const safeConsciousness = (
+          val: string | null | undefined,
+          fallback: RescueCase["consciousness"]
+        ): RescueCase["consciousness"] =>
+          val && ALLOWED_CONSCIOUSNESS.has(val as RescueCase["consciousness"])
+            ? (val as RescueCase["consciousness"])
+            : fallback;
+
+        suppressNextCloudPushRef.current = true;
+        suppressNextBroadcastRef.current = true;
+        setState((prev) => {
+          const nextHospitals: Hospital[] =
+            remoteHosps.length > 0
+              ? remoteHosps
+                  .filter((h) => isValidKanpurCoord(h.lat, h.lng))
+                  .map((h) => {
+                    const seed = prev.hospitals.find((s) => s.id === h.id);
+                    return {
+                      id: h.id,
+                      name: h.name,
+                      shortName: h.short_name,
+                      lat: h.lat,
+                      lng: h.lng,
+                      traumaBeds: h.trauma_beds_available,
+                      icuFull: Boolean(h.icu_full),
+                      status: h.status,
+                      declineReason: h.decline_reason ?? seed?.declineReason,
+                      etaMinutes: h.eta_minutes,
+                      trafficStatus: h.traffic_status ?? seed?.trafficStatus ?? "CLEAR",
+                      trafficDelayMin: h.traffic_delay_min ?? seed?.trafficDelayMin ?? 0,
+                      corridorName: h.corridor_name ?? seed?.corridorName,
+                    };
+                  })
+              : prev.hospitals;
+
+          const remoteCaseMap = new Map(remoteCases.map((rc) => [rc.tag_id.toUpperCase(), rc]));
+          const mergedCases: RescueCase[] = prev.cases.map((existing) => {
+            const rc = remoteCaseMap.get(existing.tagId.toUpperCase());
+            if (!rc) return existing;
+            remoteCaseMap.delete(existing.tagId.toUpperCase());
+            const keepArrived = existing.status === "ARRIVED_QR_VERIFIED";
+            const nextStatus = keepArrived ? existing.status : rc.status;
+            const validCoords = isValidKanpurCoord(rc.lat, rc.lng);
+            return {
+              ...existing,
+              triage: rc.triage,
+              status: nextStatus,
+              alertVersion: Math.max(existing.alertVersion, rc.alert_version || 1),
+              requiresFreshAck: keepArrived ? false : Boolean(rc.requires_fresh_ack),
+              assignedHospitalId: rc.assigned_hospital_id,
+              recommendedHospitalId: rc.recommended_hospital_id,
+              consciousness: safeConsciousness(rc.consciousness, existing.consciousness),
+              arrivedAt: rc.arrived_at ?? existing.arrivedAt,
+              arrivedHospital: rc.arrived_hospital ?? existing.arrivedHospital,
+              arrivedConfirmedBy: rc.arrived_confirmed_by ?? existing.arrivedConfirmedBy,
+              location: validCoords
+                ? {
+                    ...existing.location,
+                    lat: rc.lat,
+                    lng: rc.lng,
+                    accuracyM: rc.gps_accuracy_m ?? existing.location.accuracyM,
+                    source: rc.gps_source ?? existing.location.source,
+                    landmark: rc.landmark || existing.location.landmark,
+                    updatedAt: rc.updated_at || existing.location.updatedAt,
+                  }
+                : existing.location,
+              lastUpdatedAt: rc.updated_at || existing.lastUpdatedAt,
+            };
+          });
+
+          for (const rc of remoteCaseMap.values()) {
+            const fallbackSector = getKanpurFallbackSector(mergedCases.length);
+            const validCoords = isValidKanpurCoord(rc.lat, rc.lng);
+            mergedCases.push({
+              tagId: rc.tag_id.toUpperCase(),
+              triage: rc.triage,
+              status: rc.status,
+              alertVersion: rc.alert_version || 1,
+              requiresFreshAck: Boolean(rc.requires_fresh_ack),
+              consciousness: safeConsciousness(rc.consciousness, "Unknown"),
+              assignedHospitalId: rc.assigned_hospital_id,
+              recommendedHospitalId: rc.recommended_hospital_id,
+              arrivedAt: rc.arrived_at ?? undefined,
+              arrivedHospital: rc.arrived_hospital ?? undefined,
+              arrivedConfirmedBy: rc.arrived_confirmed_by ?? undefined,
+              location: {
+                lat: validCoords ? rc.lat : fallbackSector.lat,
+                lng: validCoords ? rc.lng : fallbackSector.lng,
+                accuracyM: rc.gps_accuracy_m ?? 0,
+                source: rc.gps_source ?? "DEMO_LOCATION",
+                landmark: rc.landmark || fallbackSector.landmark,
+                updatedAt: rc.updated_at || nowIst(),
+              },
+              clinicalObservations: [],
+              idTraits: [],
+              idAuditLog: [],
+              traces: [],
+              lastUpdatedAt: rc.updated_at || nowIst(),
+            });
+          }
+
+          return {
+            ...prev,
+            hospitals: nextHospitals.length > 0 ? nextHospitals : prev.hospitals,
+            cases: mergedCases,
+          };
+        });
+      } catch {
+        // Silent fail-open to local/broadcast mode
+      }
+    };
+
+    void pullFromCloud();
+    const pulse = subscribeToCloudPulse("sanjay-kanpur-cloud", (senderId) => {
+      if (senderId === clientIdRef.current) return;
+      void pullFromCloud();
+    });
+    cloudPulseRef.current = pulse;
+
+    return () => {
+      cancelled = true;
+      pulse.close();
+      cloudPulseRef.current = null;
+      if (cloudPushTimerRef.current !== null) {
+        window.clearTimeout(cloudPushTimerRef.current);
+        cloudPushTimerRef.current = null;
+      }
+    };
+  }, [hydrated]);
+
+  // Debounced push of operational updates to /api/cases when cloud persistence is active
+  useEffect(() => {
+    if (!hydrated || !cloudActiveRef.current || !browserOnline || state.simulateOffline) return;
+    if (suppressNextCloudPushRef.current) {
+      suppressNextCloudPushRef.current = false;
+      return;
+    }
+
+    if (cloudPushTimerRef.current !== null) {
+      window.clearTimeout(cloudPushTimerRef.current);
+    }
+    cloudPushTimerRef.current = window.setTimeout(() => {
+      const snap = stateRef.current;
+      const validCases = snap.cases
+        .filter((c) => isValidKanpurCoord(c.location.lat, c.location.lng))
+        .slice(0, 50)
+        .map((c) => ({
+          tagId: c.tagId,
+          triage: c.triage,
+          status: c.status,
+          alertVersion: c.alertVersion,
+          requiresFreshAck: c.requiresFreshAck,
+          assignedHospitalId: c.assignedHospitalId,
+          recommendedHospitalId: c.recommendedHospitalId,
+          lat: c.location.lat,
+          lng: c.location.lng,
+          accuracyM: c.location.accuracyM,
+          source: c.location.source,
+          landmark: c.location.landmark,
+          consciousness: c.consciousness || "Unknown",
+          arrivedHospital: c.arrivedHospital ?? null,
+          arrivedConfirmedBy: c.arrivedConfirmedBy ?? null,
+        }));
+      const validHospitals = snap.hospitals
+        .filter((h) => isValidKanpurCoord(h.lat, h.lng))
+        .slice(0, 20)
+        .map((h) => ({
+          id: h.id,
+          name: h.name,
+          shortName: h.shortName,
+          lat: h.lat,
+          lng: h.lng,
+          traumaBeds: h.traumaBeds,
+          icuFull: h.icuFull,
+          status: h.status,
+          declineReason: h.declineReason ?? null,
+          etaMinutes: h.etaMinutes,
+          trafficStatus: h.trafficStatus ?? "CLEAR",
+          trafficDelayMin: h.trafficDelayMin ?? 0,
+          corridorName: h.corridorName ?? null,
+        }));
+
+      void fetch("/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cases: validCases, hospitals: validHospitals }),
+      })
+        .then((res) => {
+          if (res.ok) {
+            cloudPulseRef.current?.notify(clientIdRef.current);
+          }
+        })
+        .catch(() => {
+          // Non-fatal: localStorage retains offline copy
+        });
+    }, 650);
+
+    return () => {
+      if (cloudPushTimerRef.current !== null) {
+        window.clearTimeout(cloudPushTimerRef.current);
+        cloudPushTimerRef.current = null;
+      }
+    };
+  }, [state.cases, state.hospitals, state.simulateOffline, browserOnline, hydrated]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", state.darkMode);
