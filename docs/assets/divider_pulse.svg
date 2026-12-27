@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 18" width="1200" height="18" role="presentation">
+  <defs>
+    <linearGradient id="dgrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1E293B" stop-opacity="0"/>
+      <stop offset="42%" stop-color="#10B981" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="1"/>
+      <stop offset="58%" stop-color="#10B981" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#1E293B" stop-opacity="0"/>
+    </linearGradient>
+    <style>
+      @keyframes sweep { 0% { stroke-dashoffset: 1200; } 100% { stroke-dashoffset: 0; } }
+      .line { stroke-dasharray: 220 980; animation: sweep 3.6s linear infinite; }
+    </style>
+  </defs>
+  <line x1="0" y1="9" x2="1200" y2="9" stroke="#1E293B" stroke-width="1"/>
+  <path class="line" d="M 0 9 L 560 9 L 574 3 L 586 15 L 600 2 L 614 14 L 626 9 L 1200 9" fill="none" stroke="url(#dgrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

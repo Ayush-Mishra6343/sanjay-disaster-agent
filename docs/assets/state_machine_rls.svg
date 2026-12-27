@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 355" width="1200" height="355" role="img" aria-label="SANJAY 8-State Patient Lifecycle and Supabase 5+2 RLS Separation">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Consolas, monospace; }
+      @keyframes packetMove { 0% { cx: 88; opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { cx: 1112; opacity: 0; } }
+      .pkt { animation: packetMove 5.2s linear infinite; }
+    </style>
+  </defs>
+  <rect width="1200" height="355" rx="16" fill="#070B14" stroke="#1E293B" stroke-width="1.5"/>
+
+  <text x="28" y="34" class="mono" font-size="12" font-weight="700" fill="#E2E8F0">PATIENT STATE MACHINE  (STATUS_RANK prevents stale cloud snapshots from rewinding progress)</text>
+
+  <!-- Flowing track behind all 8 state nodes -->
+  <line x1="88" y1="96" x2="1112" y2="96" stroke="#1E293B" stroke-width="3"/>
+  <circle class="pkt" cx="88" cy="96" r="5" fill="#34D399"/>
+
+  <!-- 8 exact verified states from src/lib/sanjay-store.tsx -->
+  <g class="mono" text-anchor="middle">
+    <rect x="24" y="60" width="128" height="72" rx="10" fill="#0C1730" stroke="#38BDF8" stroke-width="1.4"/>
+    <text x="88" y="88" font-size="10.2" font-weight="700" fill="#7DD3FC">CAPTURED</text>
+    <text x="88" y="108" font-size="9" fill="#94A3B8">Rank 0 · intake</text>
+
+    <rect x="169" y="60" width="128" height="72" rx="10" fill="#0F172A" stroke="#64748B" stroke-width="1.4"/>
+    <text x="233" y="88" font-size="9.5" font-weight="700" fill="#E2E8F0">HOSP_QUERY</text>
+    <text x="233" y="108" font-size="9" fill="#94A3B8">Rank 1 · scoring</text>
+
+    <rect x="314" y="60" width="128" height="72" rx="10" fill="#271B08" stroke="#F59E0B" stroke-width="1.4"/>
+    <text x="378" y="88" font-size="10.2" font-weight="700" fill="#FDE68A">ALERT_SENT</text>
+    <text x="378" y="108" font-size="9" fill="#94A3B8">Rank 2 · pending</text>
+
+    <rect x="459" y="60" width="128" height="72" rx="10" fill="#2A0F14" stroke="#EF4444" stroke-width="1.4"/>
+    <text x="523" y="88" font-size="10.2" font-weight="700" fill="#FCA5A5">DECLINED</text>
+    <text x="523" y="108" font-size="9" fill="#94A3B8">Rank 2 · reroute</text>
+
+    <rect x="604" y="60" width="128" height="72" rx="10" fill="#062B20" stroke="#10B981" stroke-width="1.4"/>
+    <text x="668" y="88" font-size="10.2" font-weight="700" fill="#6EE7B7">ACCEPTED</text>
+    <text x="668" y="108" font-size="9" fill="#94A3B8">Rank 3 · 1 bed</text>
+
+    <rect x="749" y="60" width="128" height="72" rx="10" fill="#2A0F14" stroke="#EF4444" stroke-width="1.4"/>
+    <text x="813" y="88" font-size="9.6" font-weight="700" fill="#FCA5A5">ALERT v2</text>
+    <text x="813" y="108" font-size="9" fill="#94A3B8">Rank 4 · QR lock</text>
+
+    <rect x="894" y="60" width="128" height="72" rx="10" fill="#1C1033" stroke="#A78BFA" stroke-width="1.4"/>
+    <text x="958" y="88" font-size="10.2" font-weight="700" fill="#C4B5FD">RE_ACK</text>
+    <text x="958" y="108" font-size="9" fill="#94A3B8">Rank 5 · ER ack</text>
+
+    <rect x="1039" y="60" width="136" height="72" rx="10" fill="#059669" stroke="#6EE7B7" stroke-width="1.6"/>
+    <text x="1107" y="88" font-size="10.2" font-weight="700" fill="#FFFFFF">ARRIVED</text>
+    <text x="1107" y="108" font-size="9" fill="#ECFDF5">Rank 6 · QR seal</text>
+  </g>
+
+  <rect x="24" y="148" width="1151" height="28" rx="8" fill="#0F172A" stroke="#1E293B"/>
+  <text x="600" y="166" text-anchor="middle" class="mono" font-size="10" fill="#94A3B8">Human approval for reroute  ·  Idempotent bed reservation (2 -> 1 once)  ·  skippedArrived guard prevents downgrading Rank 6</text>
+
+  <!-- Bottom: 5 Operational + 2 Restricted Vault Postgres RLS separation -->
+  <text x="28" y="206" class="mono" font-size="12" font-weight="700" fill="#E2E8F0">SUPABASE POSTGRES RLS SEPARATION  (7 tables · clinical findings isolated from identifying traits)</text>
+
+  <rect x="24" y="220" width="668" height="112" rx="12" fill="#06221B" stroke="#10B981" stroke-width="1.4"/>
+  <text x="44" y="244" class="mono" font-size="10.5" font-weight="700" fill="#6EE7B7">OPERATIONAL TABLES (5) · RLS enabled · server /api/cases</text>
+  <g class="mono" text-anchor="middle">
+    <rect x="40" y="256" width="120" height="60" rx="8" fill="#0B1918" stroke="#1F4D40"/><text x="100" y="282" font-size="10" font-weight="700" fill="#F8FAFC">hospitals</text><text x="100" y="300" font-size="8.5" fill="#94A3B8">beds, ICU, ETA</text>
+    <rect x="169" y="256" width="120" height="60" rx="8" fill="#0B1918" stroke="#1F4D40"/><text x="229" y="282" font-size="10" font-weight="700" fill="#F8FAFC">rescue_cases</text><text x="229" y="300" font-size="8.5" fill="#94A3B8">status, triage</text>
+    <rect x="298" y="256" width="120" height="60" rx="8" fill="#0B1918" stroke="#1F4D40"/><text x="358" y="278" font-size="8.7" font-weight="700" fill="#F8FAFC">clinical_</text><text x="358" y="290" font-size="8.7" font-weight="700" fill="#F8FAFC">observations</text><text x="358" y="305" font-size="8.0" fill="#94A3B8">injuries, v#</text>
+    <rect x="427" y="256" width="120" height="60" rx="8" fill="#0B1918" stroke="#1F4D40"/><text x="487" y="282" font-size="9.2" font-weight="700" fill="#F8FAFC">agent_traces</text><text x="487" y="300" font-size="8.5" fill="#94A3B8">tool audit log</text>
+    <rect x="556" y="256" width="120" height="60" rx="8" fill="#0B1918" stroke="#1F4D40"/><text x="616" y="278" font-size="8.7" font-weight="700" fill="#F8FAFC">family_</text><text x="616" y="290" font-size="8.7" font-weight="700" fill="#F8FAFC">inquiries</text><text x="616" y="305" font-size="8.0" fill="#94A3B8">masked phone</text>
+  </g>
+
+  <rect x="712" y="220" width="463" height="112" rx="12" fill="#1C1033" stroke="#A78BFA" stroke-width="1.4"/>
+  <text x="732" y="244" class="mono" font-size="10.5" font-weight="700" fill="#C4B5FD">RESTRICTED ID VAULT (2) · anon revoked (HTTP 401)</text>
+  <g class="mono" text-anchor="middle">
+    <rect x="732" y="256" width="206" height="60" rx="8" fill="#140B24" stroke="#5B3FA6"/><text x="835" y="282" font-size="10.5" font-weight="700" fill="#DDD6FE">id_traits</text><text x="835" y="300" font-size="8.8" fill="#94A3B8">tattoos, watches, scars, clothes</text>
+    <rect x="952" y="256" width="206" height="60" rx="8" fill="#140B24" stroke="#5B3FA6"/><text x="1055" y="282" font-size="10.5" font-weight="700" fill="#DDD6FE">id_access_audit</text><text x="1055" y="300" font-size="8.8" fill="#94A3B8">role, badge, purpose, timestamp</text>
+  </g>
+</svg>
