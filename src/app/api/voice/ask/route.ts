@@ -149,7 +149,7 @@ const ROUTE_GUIDANCE: Record<string, { name: string; hi: string; en: string; ev:
   "/tag": {
     name: "QR Wristbands",
     hi: "'QR Wristbands' पर जाएँ — प्रिंट या स्कैन करने योग्य मरीज़ टैग खोलें।",
-    en: "Go to QR Wristbands (/tag) — view or print scannable wristbands (SJ-042, SJ-019, SJ-044, decoy SJ-999).",
+    en: "Go to QR Wristbands (/tag) — view or print scannable wristbands for real patients (e.g. SJ-042, SJ-019, SJ-043).",
     ev: "[QR · /tag]",
   },
   "/health": {
@@ -353,7 +353,7 @@ App pages you can direct responders to (always name the exact page and next step
 - Add Patient (/field): upload/snap a photo, confirm injuries, pick triage priority, and alert a hospital
 - Hospitals (/hospital): simulate decline/reroute, accept incoming requests, acknowledge Alert v2, and scan arrival QR wristbands
 - Find Family (/family): privacy-safe search by tattoo/bangle/clothing clues (no public victim photos)
-- QR Wristbands (/tag): display or print scannable patient tags (SJ-042, SJ-019, SJ-044, decoy SJ-999)
+- QR Wristbands (/tag): display or print scannable patient tags (e.g. SJ-042, SJ-019, SJ-043)
 - System Status (/health): check live voice, vision, routing, and API health
 
 When intent is "new_person", ALWAYS set action {"type":"new_person","target":"/field"}, evidence "[NEW_TAG · /field]", and tell the user clearly to go to Add Patient to attach a photo, set triage priority, and alert a hospital. NEVER ask them to type person details into the voice bar.

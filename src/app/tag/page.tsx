@@ -34,6 +34,16 @@ export default function PrintableTagsPage() {
   const assignedHosp = hospitals.find(
     (h) => h.id === (activeCase.assignedHospitalId ?? activeCase.recommendedHospitalId)
   );
+  // Use another REAL patient tag from the live map/database (preferring SJ-042) instead of a fake SJ-999 tag
+  const otherCase =
+    cases.find((c) => c.tagId !== activeCase.tagId && c.tagId === "SJ-042") ??
+    cases.find((c) => c.tagId !== activeCase.tagId) ??
+    null;
+  const otherHosp = otherCase
+    ? hospitals.find(
+        (h) => h.id === (otherCase.assignedHospitalId ?? otherCase.recommendedHospitalId)
+      )
+    : undefined;
 
   const tags = [
     {
@@ -41,7 +51,7 @@ export default function PrintableTagsPage() {
       role: "PATIENT WRISTBAND",
       triage: activeCase.triage ?? "UNASSIGNED",
       version: `v${activeCase.alertVersion}`,
-      note: "Scan with any phone camera to view status & injuries · Scan at Hospitals to confirm arrival.",
+      note: "Scan with any phone camera to view live status · Scan at Hospitals to confirm arrival.",
       meta: {
         hospital: activeCase.arrivedHospital ?? assignedHosp?.shortName ?? null,
         status: activeCase.status,
@@ -49,14 +59,23 @@ export default function PrintableTagsPage() {
         landmark: activeCase.location.landmark,
       },
     },
-    {
-      tagId: "SJ-999",
-      role: "TEST DECOY · WRONG-PATIENT CHECK",
-      triage: "YELLOW",
-      version: "DECOY",
-      note: "Wrong-patient test tag — scan at Hospitals to prove mix-ups are blocked.",
-      meta: undefined,
-    },
+    ...(otherCase
+      ? [
+          {
+            tagId: otherCase.tagId,
+            role: "OTHER PATIENT · MIX-UP CHECK",
+            triage: otherCase.triage ?? "UNASSIGNED",
+            version: `v${otherCase.alertVersion}`,
+            note: `Real tag on the map. Scan ${otherCase.tagId} against ${activeCase.tagId} at Hospitals to prove mix-ups are blocked.`,
+            meta: {
+              hospital: otherCase.arrivedHospital ?? otherHosp?.shortName ?? null,
+              status: otherCase.status,
+              alertVersion: otherCase.alertVersion,
+              landmark: otherCase.location.landmark,
+            },
+          },
+        ]
+      : []),
   ];
 
   return (

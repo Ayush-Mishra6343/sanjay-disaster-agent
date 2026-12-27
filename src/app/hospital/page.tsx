@@ -61,35 +61,34 @@ export default function SpatialHospitalErPage() {
   const [scannedNotice, setScannedNotice] = useState<{ ok: boolean; message: string; payload: string } | null>(null);
   const [externalWristband, setExternalWristband] = useState<ParsedQrWristband | null>(null);
   const [dismissedExternal, setDismissedExternal] = useState(false);
-  const consumedQrRef = useRef<string | null>(null);
+  const matchedQrRef = useRef<string | null>(null);
 
   useEffect(() => {
     const parsed = parseQrWristbandSearch(window.location.search);
-    if (!parsed || consumedQrRef.current === parsed.rawQr) return;
-    consumedQrRef.current = parsed.rawQr;
+    if (!parsed || matchedQrRef.current === parsed.rawQr) return;
 
     const match = cases.find((c) => c.tagId.toUpperCase() === parsed.tagId);
     if (match) {
+      // Promote immediately to the live patient record once present locally or loaded from Supabase cloud
+      matchedQrRef.current = parsed.rawQr;
       selectCase(match.tagId);
       setExternalWristband(null);
+      setDismissedExternal(false);
       setScannedNotice({
         ok: true,
         payload: parsed.payload,
         message: `Opened from QR wristband ${match.tagId}. Review status & injuries below; tap Verify after hospital acceptance to confirm arrival.`,
       });
-    } else {
+    } else if (externalWristband?.rawQr !== parsed.rawQr) {
       setExternalWristband(parsed);
       setDismissedExternal(false);
       setScannedNotice({
         ok: false,
         payload: parsed.payload,
-        message:
-          parsed.tagId === "SJ-999"
-            ? "WRONG-PATIENT TEST TAG (SJ-999): does not match any active patient on this device."
-            : `Scanned wristband ${parsed.tagId} was created on another device/session. Showing the scanned wristband summary instead of ${activeCase.tagId}.`,
+        message: `Scanned wristband ${parsed.tagId} is not yet synced on this device. Waiting for cloud sync or showing wristband summary.`,
       });
     }
-  }, [activeCase.tagId, cases, selectCase]);
+  }, [cases, externalWristband?.rawQr, selectCase]);
 
   // Dedicated cross-device view when a phone scans a wristband (e.g. SJ-044 / SJ-045) not stored in the phone's localStorage
   if (externalWristband && !dismissedExternal) {
@@ -691,15 +690,28 @@ function HospitalEr({
 
                     <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)]">
                       <span className="font-medium">Demo checks:</span>
-                      <button
-                        type="button"
-                        disabled={qrDisabled}
-                        onClick={() => void handleScan("SJ-999|YELLOW")}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-red)] hover:border-[var(--triage-red-border)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                      >
-                        <XCircle className="h-3 w-3" />
-                        Test wrong tag (SJ-999)
-                      </button>
+                      {(() => {
+                        const wrongCase =
+                          cases.find((c) => c.tagId !== activeCase.tagId && c.tagId === "SJ-042") ??
+                          cases.find((c) => c.tagId !== activeCase.tagId) ??
+                          null;
+                        if (!wrongCase) return null;
+                        return (
+                          <button
+                            type="button"
+                            disabled={qrDisabled}
+                            onClick={() =>
+                              void handleScan(
+                                `${wrongCase.tagId}|${wrongCase.triage ?? "UNASSIGNED"}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--triage-red)] hover:border-[var(--triage-red-border)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            <XCircle className="h-3 w-3" />
+                            Test wrong tag ({wrongCase.tagId})
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         disabled={qrDisabled}
