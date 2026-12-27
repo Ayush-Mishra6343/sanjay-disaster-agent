@@ -9,13 +9,11 @@ import {
   XCircle,
   Search,
   ChevronRight,
-  Camera,
-  Hospital,
   Plus,
-  Users,
 } from "lucide-react";
 import { OpsMap, mapTagForCase, type MapViewMode } from "@/components/ops-map";
 import { VoiceBar } from "@/components/voice-bar";
+import { CaseStatusBadge, TriageBadge } from "@/components/status-badges";
 import { useSanjay, effectiveEta } from "@/lib/sanjay-store";
 import type { AgentTrace, Hospital as HospitalRecord, TrafficStatus } from "@/lib/sanjay-types";
 import { toast } from "sonner";
@@ -87,7 +85,7 @@ export default function SpatialCommandHome() {
   const [mapMode, setMapMode] = useState<MapViewMode>("overview");
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
-  const mapTags = cases.map((patient) => mapTagForCase(patient, hospitals));
+  const mapTags = useMemo(() => cases.map((patient) => mapTagForCase(patient, hospitals)), [cases, hospitals]);
   const sortedHospitals = useMemo<HospitalRecord[]>(() => {
     return [...hospitals].sort((a, b) => {
       const aBlocked =
@@ -99,13 +97,13 @@ export default function SpatialCommandHome() {
     });
   }, [hospitals]);
   const focusedTagId = activeCase.tagId;
-  const focusedTag = mapTags.find((t) => t.id === focusedTagId) ?? mapTags[0];
   const [familyQuery, setFamilyQuery] = useState("");
   const [matches, setMatches] = useState<{ tagId: string; clue: string; score: string }[] | null>(null);
 
   const assignedHosp = hospitals.find(
     (h) => h.id === (activeCase.assignedHospitalId || activeCase.recommendedHospitalId)
   );
+  const hasArrived = activeCase.status === "ARRIVED_QR_VERIFIED";
   const pendingReroute =
     activeCase.recommendedHospitalId &&
     activeCase.traces.find((t) => t.requiresApproval && !t.approved);
@@ -188,9 +186,9 @@ export default function SpatialCommandHome() {
   };
 
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-[#050609] p-2">
+    <div className="relative h-dvh w-full overflow-hidden bg-[var(--bg-canvas)] p-2">
       {/* ARC BROWSER BEZEL: 8px outer dark frame wrapping rounded-2xl live MapLibre canvas */}
-      <div className="relative h-full w-full rounded-2xl overflow-hidden border border-white/[0.08] bg-[var(--bg-canvas)]">
+      <div className="relative h-full w-full rounded-lg overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
         {/* FULL-BLEED 3D / 2D LIVE MAP WORLD */}
         <div className="spatial-home-map absolute inset-0 z-0">
           <OpsMap
@@ -225,6 +223,7 @@ export default function SpatialCommandHome() {
               <button
                 key={m.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setMapMode(m.id)}
                 className={cn(
                   "relative px-2.5 sm:px-3 py-1 rounded-full whitespace-nowrap transition-colors cursor-pointer",
@@ -247,38 +246,6 @@ export default function SpatialCommandHome() {
           })}
         </div>
 
-        {/* Focused Tag Privacy-Safe Callout (shown in Track mode) */}
-        {mapMode === "focus" && focusedTag && (
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="hidden lg:flex fixed bottom-[106px] left-4 z-20 w-[256px] glass-sheet rounded-2xl p-3.5 flex-col gap-1.5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-nums text-sm font-bold">{focusedTag.id}</span>
-              <span className="text-[10px] font-semibold uppercase text-[var(--accent-ops)]">
-                {focusedTag.stage}
-              </span>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-snug">
-              {focusedTag.landmark}
-            </p>
-            <div className="flex items-center gap-2 pt-1 text-[11px] font-medium">
-              <Link href="/field" className="text-[var(--accent-ops)] hover:underline">
-                Open Capture →
-              </Link>
-              <span className="text-[var(--border-strong)]">·</span>
-              <Link href="/hospital" className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                ER View
-              </Link>
-            </div>
-          </motion.div>
-        )}
-
-        {/* Theme-aware subtle vignette sitting cleanly behind floating UI */}
-        <div className="map-vignette pointer-events-none absolute inset-0 z-10" />
-
-      {/* Mobile dossier trigger (keeps mobile/tablet fully functional) */}
       <button
         type="button"
         onClick={() => setMobileSheetOpen((o) => !o)}
@@ -293,7 +260,7 @@ export default function SpatialCommandHome() {
           <div className="px-1.5 pb-1.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
             <div>
               <span className="text-xs font-semibold text-[var(--text-primary)]">
-                Active Tags ({cases.length})
+                Patients ({cases.length})
               </span>
             </div>
             <button
@@ -302,22 +269,12 @@ export default function SpatialCommandHome() {
               className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-ops-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-ops)] hover:opacity-85 cursor-pointer"
             >
               <Plus className="h-3 w-3" />
-              Add
+              New tag
             </button>
           </div>
 
           <div className="space-y-1 max-h-[290px] overflow-y-auto pr-0.5">
             {cases.map((c) => {
-              const dotCls =
-                c.triage === "GREEN"
-                  ? "bg-[#10b981]"
-                  : c.triage === "AMBER"
-                  ? "bg-[#f59e0b]"
-                  : c.triage === "BLACK"
-                  ? "bg-[#52525b]"
-                  : c.triage === "RED"
-                  ? "bg-[#ef4444]"
-                  : "border-2 border-sky-400 bg-transparent";
               const hosp = hospitals.find(
                 (h) => h.id === (c.assignedHospitalId || c.recommendedHospitalId)
               );
@@ -341,6 +298,7 @@ export default function SpatialCommandHome() {
                 <button
                   key={c.tagId}
                   type="button"
+                  aria-pressed={focusedTagId === c.tagId}
                   onClick={() => {
                     selectCase(c.tagId);
                     setMapMode("focus");
@@ -352,22 +310,25 @@ export default function SpatialCommandHome() {
                       : "hover:bg-[var(--bg-subtle)] opacity-85"
                   )}
                 >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <span className={cn("h-2 w-2 rounded-full mt-1.5 shrink-0", dotCls)} />
+                  <div className="flex items-start min-w-0">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono-nums text-xs font-semibold">{c.tagId}</span>
-                        {c.alertVersion > 1 && (
-                          <span className="text-[10px] font-mono-nums text-[var(--triage-red)]">
-                            v{c.alertVersion}
+                        {c.triage ? (
+                          <span className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                            {c.triage === "AMBER" ? "YELLOW" : c.triage}
                           </span>
+                        ) : (
+                          <span className="text-[10px] text-[var(--text-muted)]">Untriaged</span>
                         )}
                       </div>
                       <p className="text-[11px] text-[var(--text-muted)] truncate">{shortLabel}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">{eta}</span>
+                    <span className="font-mono-nums text-[10px] text-[var(--text-muted)]">
+                      {c.status === "ARRIVED_QR_VERIFIED" ? "Arrived" : eta}
+                    </span>
                     <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)] group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </button>
@@ -376,30 +337,6 @@ export default function SpatialCommandHome() {
           </div>
         </div>
 
-        {/* Quick Launchers */}
-        <div className="grid grid-cols-3 gap-1.5 pointer-events-auto">
-          <Link
-            href="/field"
-            className="glass-sheet rounded-xl px-2 py-2 flex flex-col items-center gap-1 text-[10px] font-medium hover:opacity-90 transition-opacity"
-          >
-            <Camera className="h-3.5 w-3.5 text-[var(--accent-ops)]" />
-            Intake
-          </Link>
-          <Link
-            href="/hospital"
-            className="glass-sheet rounded-xl px-2 py-2 flex flex-col items-center gap-1 text-[10px] font-medium hover:opacity-90 transition-opacity"
-          >
-            <Hospital className="h-3.5 w-3.5 text-[var(--triage-green)]" />
-            Hospital
-          </Link>
-          <Link
-            href="/family"
-            className="glass-sheet rounded-xl px-2 py-2 flex flex-col items-center gap-1 text-[10px] font-medium hover:opacity-90 transition-opacity"
-          >
-            <Users className="h-3.5 w-3.5 text-[var(--triage-amber)]" />
-            Family
-          </Link>
-        </div>
       </aside>
 
       {/* FLOATING RIGHT LIVE DOSSIER SHEET (Desktop always visible; Mobile toggleable) */}
@@ -407,44 +344,42 @@ export default function SpatialCommandHome() {
         className={cn(
           "fixed right-4 w-[min(336px,calc(100vw-32px))] flex-col glass-sheet rounded-2xl overflow-hidden",
           mobileSheetOpen
-            ? "flex top-[114px] bottom-[156px] z-40 bg-[var(--bg-surface-elevated)]/95 lg:bg-transparent lg:top-[74px] lg:bottom-[136px] lg:z-20"
+            ? "flex top-[114px] bottom-[156px] z-40 lg:top-[74px] lg:bottom-[136px] lg:z-20"
             : "hidden lg:flex lg:top-[74px] lg:bottom-[136px] lg:z-20"
         )}
       >
         {/* Case Hero Header */}
-        <div className="px-4 pt-4 pb-3 border-b border-[var(--border-hairline)] space-y-2">
+        <div className="px-4 pt-4 pb-3 border-b border-[var(--border-hairline)] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h1 className="font-mono-nums text-xl font-bold tracking-tight leading-none">
               <span className="sr-only">Command · </span>
               {activeCase.tagId}
             </h1>
-            <span
-              className={cn(
-                "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                activeCase.triage === "RED"
-                  ? "bg-[var(--triage-red-soft)] text-[var(--triage-red)]"
-                  : activeCase.triage === "AMBER"
-                  ? "bg-[var(--triage-amber-soft)] text-[var(--triage-amber)]"
-                  : activeCase.triage === "GREEN"
-                  ? "bg-[var(--triage-green-soft)] text-[var(--triage-green)]"
-                  : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-              )}
-            >
-              {activeCase.triage ?? "Needs triage"}
-            </span>
+            <TriageBadge level={activeCase.triage} />
           </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            {activeCase.location.landmark} ·{" "}
-            <span className="font-mono-nums text-[var(--text-muted)]">
-              {assignedHosp?.shortName ?? "Routing"} (
-              {assignedHosp
-                ? assignedHosp.trafficStatus === "BLOCKED"
-                  ? "Blocked"
-                  : `${effectiveEta(assignedHosp)}m`
-                : "?"}
-              )
-            </span>
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <CaseStatusBadge status={activeCase.status} />
+            {hasArrived && activeCase.arrivedAt && (
+              <span className="font-mono-nums text-xs text-[var(--text-secondary)]">{activeCase.arrivedAt}</span>
+            )}
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {hasArrived ? activeCase.arrivedHospital ?? assignedHosp?.name : assignedHosp?.name ?? "Awaiting hospital"}
+              {!hasArrived && assignedHosp && (
+                <span className="ml-2 font-mono-nums text-xs text-[var(--text-secondary)]">
+                  {assignedHosp.trafficStatus === "BLOCKED" ? "Road blocked" : `${effectiveEta(assignedHosp)} min`}
+                </span>
+              )}
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">{activeCase.location.landmark}</p>
+          </div>
+          {hasArrived && (
+            <Link href="/hospital" className="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-[var(--accent-ops)] hover:underline">
+              View verified handoff
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          )}
 
           {pendingReroute && (
             <div className="rounded-xl bg-[var(--accent-ops-soft)] px-3 py-2.5 space-y-1.5">
@@ -476,6 +411,7 @@ export default function SpatialCommandHome() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
+              aria-pressed={tab === t.id}
               className={cn(
                 "relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
                 tab === t.id
@@ -714,7 +650,7 @@ export default function SpatialCommandHome() {
       </aside>
 
       {/* FLOATING BOTTOM-CENTER VOICE COMMAND CAPSULE */}
-      <div className="fixed bottom-20 sm:bottom-5 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
+      <div className="fixed bottom-20 md:bottom-5 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
         <div className="pointer-events-auto w-full flex justify-center">
           <VoiceBar floating />
         </div>

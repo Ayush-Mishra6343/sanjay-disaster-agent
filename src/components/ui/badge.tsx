@@ -14,7 +14,7 @@ const badgeVariants = cva(
         amber:
           "border-[var(--triage-amber-border)] bg-[var(--triage-amber-soft)] text-[var(--triage-amber)] font-semibold",
         amberSolid:
-          "border-transparent bg-[var(--triage-amber-fill)] text-white font-semibold",
+          "border-transparent bg-[var(--triage-amber-fill)] text-[var(--triage-amber-on-fill)] font-semibold",
         green:
           "border-[var(--triage-green-border)] bg-[var(--triage-green-soft)] text-[var(--triage-green)] font-semibold",
         greenSolid: "border-transparent bg-[var(--triage-green-fill)] text-white font-semibold",

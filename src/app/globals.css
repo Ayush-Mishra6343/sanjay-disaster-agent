@@ -4,42 +4,36 @@
 /* Ensure Tailwind v4 dark: utilities respond to our .dark class toggle */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* SANJAY — Atmospheric VisionOS / Arc Dark Glass Design System
-   - Rich ambient depth, soft diffused atmospheric pools, true optical frosted glass
-   - Large crisp IBM Plex Sans + Devanagari + JetBrains Mono hierarchy
-   - Semantic triage accents (Red / Amber / Green) shine cleanly over luminous neutral glass */
-
+/* Opaque workspace surfaces keep status text readable over the live map. */
 :root {
   color-scheme: light;
-  --bg-canvas: #eef1f6;
-  --bg-surface: rgba(255, 255, 255, 0.72);
-  --bg-surface-elevated: rgba(255, 255, 255, 0.88);
-  --bg-glass: rgba(255, 255, 255, 0.68);
-  --bg-glass-strong: rgba(255, 255, 255, 0.84);
-  --bg-card-inner: rgba(255, 255, 255, 0.65);
+  --bg-canvas: #eff2f5;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #ffffff;
+  --bg-glass-strong: #ffffff;
+  --bg-card-inner: #f7f9fb;
   --bg-subtle: rgba(15, 23, 42, 0.055);
   --bg-subtle-hover: rgba(15, 23, 42, 0.095);
   --border-hairline: rgba(15, 23, 42, 0.09);
   --border-glass: rgba(255, 255, 255, 0.88);
   --border-strong: rgba(15, 23, 42, 0.16);
-  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
   --shadow-float: 0 22px 54px -18px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.06);
-  --shadow-panel: 0 18px 46px -22px rgba(15, 23, 42, 0.16), 0 2px 10px rgba(15, 23, 42, 0.04);
+  --shadow-panel: 0 4px 14px rgba(20, 34, 48, 0.08);
   --text-primary: #0f172a;
   --text-secondary: #334155;
   --text-muted: #5b6779;
 
   --triage-red: #b91c1c;
-  --triage-red-fill: #dc2626;
+  --triage-red-fill: #9f1d24;
   --triage-red-soft: rgba(220, 38, 38, 0.12);
   --triage-red-border: rgba(220, 38, 38, 0.3);
   --triage-amber: #92400e;
-  --triage-amber-fill: #d97706;
-  --triage-amber-on-fill: #ffffff;
+  --triage-amber-fill: #fbbf24;
+  --triage-amber-on-fill: #18120a;
   --triage-amber-soft: rgba(217, 119, 6, 0.14);
   --triage-amber-border: rgba(217, 119, 6, 0.3);
   --triage-green: #047857;
-  --triage-green-fill: #059669;
+  --triage-green-fill: #08634d;
   --triage-green-soft: rgba(5, 150, 105, 0.13);
   --triage-green-border: rgba(5, 150, 105, 0.3);
   --triage-black: #0f172a;
@@ -65,26 +59,24 @@ select option {
 
 .dark {
   color-scheme: dark;
-  --bg-canvas: #07090f;
-  --bg-surface: rgba(255, 255, 255, 0.048);
-  --bg-surface-elevated: rgba(26, 30, 42, 0.9);
-  --bg-glass: rgba(255, 255, 255, 0.05);
-  --bg-glass-strong: rgba(18, 22, 32, 0.72);
-  --bg-card-inner: rgba(255, 255, 255, 0.042);
+  --bg-canvas: #10161e;
+  --bg-surface: #17212c;
+  --bg-surface-elevated: #1b2733;
+  --bg-glass-strong: #1b2733;
+  --bg-card-inner: #121b25;
   --bg-subtle: rgba(255, 255, 255, 0.065);
   --bg-subtle-hover: rgba(255, 255, 255, 0.11);
-  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-hairline: #344555;
   --border-glass: rgba(255, 255, 255, 0.14);
-  --border-strong: rgba(255, 255, 255, 0.22);
-  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+  --border-strong: #65798d;
   --shadow-float: 0 28px 70px -20px rgba(0, 0, 0, 0.8), 0 4px 18px rgba(0, 0, 0, 0.42);
-  --shadow-panel: 0 24px 60px -24px rgba(0, 0, 0, 0.72), 0 2px 14px rgba(0, 0, 0, 0.38);
+  --shadow-panel: 0 8px 18px rgba(0, 0, 0, 0.18);
   --text-primary: #f5f7fb;
   --text-secondary: #cbd5e1;
-  --text-muted: #93a1b5;
+  --text-muted: #aebcce;
 
   --triage-red: #ff6b6b;
-  --triage-red-fill: #ef4444;
+  --triage-red-fill: #a61e2c;
   --triage-red-soft: rgba(239, 68, 68, 0.16);
   --triage-red-border: rgba(248, 113, 113, 0.38);
   --triage-amber: #fcd34d;
@@ -92,8 +84,8 @@ select option {
   --triage-amber-on-fill: #0b0e14;
   --triage-amber-soft: rgba(245, 158, 11, 0.16);
   --triage-amber-border: rgba(251, 191, 36, 0.36);
-  --triage-green: #5eead4;
-  --triage-green-fill: #10b981;
+  --triage-green: #8fddba;
+  --triage-green-fill: #08634d;
   --triage-green-soft: rgba(16, 185, 129, 0.16);
   --triage-green-border: rgba(52, 211, 153, 0.36);
   --triage-black: #050609;
@@ -134,7 +126,7 @@ body {
 }
 
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent-ops-fill);
+  outline: 2px solid var(--accent-ops);
   outline-offset: 2px;
 }
 
@@ -148,56 +140,21 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* VisionOS-style atmospheric backdrop behind non-map pages */
-.ambient-grid {
-  background-image:
-    radial-gradient(ellipse 65% 50% at 12% 8%, rgba(56, 189, 248, 0.14), transparent 65%),
-    radial-gradient(ellipse 55% 45% at 88% 18%, rgba(167, 139, 250, 0.12), transparent 62%),
-    radial-gradient(ellipse 50% 45% at 50% 96%, rgba(14, 165, 233, 0.09), transparent 62%);
-  background-attachment: fixed;
-}
-.dark .ambient-grid {
-  background-image:
-    radial-gradient(ellipse 62% 48% at 14% 6%, rgba(56, 189, 248, 0.16), transparent 64%),
-    radial-gradient(ellipse 52% 44% at 86% 16%, rgba(139, 92, 246, 0.15), transparent 62%),
-    radial-gradient(ellipse 55% 40% at 45% 98%, rgba(239, 68, 68, 0.09), transparent 60%);
-  background-attachment: fixed;
+/* Shared workspace panels and controls */
+.glass-sheet,
+.surface-panel,
+.surface-solid {
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-panel);
 }
 
-/* True visionOS Single-Layer Glass — brighter top specular edge, softer sides/bottom */
-.glass-sheet {
-  background: var(--bg-glass-strong);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.22);
-  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.7), var(--glass-rim);
-}
-:root:not(.dark) .glass-sheet {
-  border-color: rgba(15, 23, 42, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 22px 48px -16px rgba(15, 23, 42, 0.16), var(--glass-rim);
-}
-
-/* Primary Workspace Translucent Glass Pane */
-.surface-panel {
-  background: var(--bg-surface);
-  backdrop-filter: blur(28px) saturate(175%);
-  -webkit-backdrop-filter: blur(28px) saturate(175%);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-top-color: rgba(255, 255, 255, 0.18);
-  box-shadow: var(--shadow-panel), var(--glass-rim);
-}
-:root:not(.dark) .surface-panel {
-  border-color: rgba(15, 23, 42, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.92);
-}
-
+.glass-sheet,
 .surface-solid {
   background: var(--bg-surface-elevated);
-  backdrop-filter: blur(24px);
-  border: 1px solid var(--border-glass);
-  box-shadow: var(--shadow-float);
+}
+
+.surface-panel {
+  background: var(--bg-surface);
 }
 
 @keyframes sanjayBreathe {

@@ -139,12 +139,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const currentStep = DEMO_STEPS[demoStepIdx];
 
   return (
-    <div
-      className={cn(
-        "min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] relative",
-        !isMapHome && "ambient-grid"
-      )}
-    >
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] relative">
       {/* Floating Centered Spatial Top Bar */}
       <header
         className={cn(
@@ -152,7 +147,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           isMapHome ? "fixed top-0 inset-x-0" : "sticky top-0"
         )}
       >
-        <div className="glass-sheet pointer-events-auto h-11 w-full max-w-[960px] rounded-full px-2.5 flex items-center justify-between gap-2">
+        <div className="glass-sheet pointer-events-auto h-12 w-full max-w-[1120px] rounded-lg px-2.5 flex items-center justify-between gap-2">
           {/* Brand dot pulses ONLY during unacknowledged critical deterioration */}
           <Link href="/" className="flex items-center gap-2 pl-2 pr-1 shrink-0 rounded-full">
             <span className="relative flex h-2 w-2">
@@ -169,7 +164,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="text-xs font-bold tracking-[0.14em] uppercase">SANJAY</span>
           </Link>
 
-          <nav className="hidden sm:flex items-center gap-0.5 text-xs font-medium isolate">
+          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-0.5 text-xs lg:text-sm font-medium isolate">
             {NAV_ITEMS.map(({ href, label }) => {
               const active =
                 pathname === href || (href === "/" && pathname === "/command");
@@ -177,8 +172,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={href}
                   href={href}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative rounded-full px-3 py-1.5 transition-colors duration-150 whitespace-nowrap active:scale-[0.97]",
+                    "relative rounded-md px-2 lg:px-3 py-2 transition-colors duration-150 whitespace-nowrap",
                     active
                       ? "text-[var(--text-primary)] font-semibold"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -188,7 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <motion.span
                       layoutId="sanjay-top-nav-pill"
                       transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-                      className="absolute inset-0 rounded-full bg-[var(--bg-subtle)] -z-10"
+                      className="absolute inset-0 rounded-md bg-[var(--bg-subtle-hover)] -z-10"
                     />
                   )}
                   {label}
@@ -379,9 +375,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      {/* Mobile bottom pill nav with real icons, spring layoutId & safe-area inset */}
       <nav
-        className="no-print sm:hidden fixed inset-x-2 z-40 rounded-2xl grid grid-cols-6 p-1 isolate bg-[var(--bg-surface-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-[var(--shadow-panel)]"
+        aria-label="Mobile navigation"
+        className="no-print md:hidden fixed inset-x-2 z-40 rounded-lg grid grid-cols-6 p-1 isolate bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-panel)]"
         style={{ bottom: "max(10px, env(safe-area-inset-bottom))" }}
       >
         {NAV_ITEMS.map(({ href, short, icon: Icon }) => {
@@ -390,8 +386,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={href}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors active:scale-[0.96]",
+                "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md py-1.5 text-[10px] font-medium transition-colors",
                 active
                   ? "text-[var(--text-primary)] font-semibold"
                   : "text-[var(--text-muted)]"
@@ -401,7 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <motion.span
                   layoutId="sanjay-mobile-nav-pill"
                   transition={{ type: "spring", stiffness: 500, damping: 38 }}
-                  className="absolute inset-0 rounded-xl bg-[var(--bg-subtle-hover)] -z-10"
+                  className="absolute inset-0 rounded-md bg-[var(--bg-subtle-hover)] -z-10"
                 />
               )}
               <Icon className="h-4 w-4" />

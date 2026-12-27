@@ -29,6 +29,7 @@ import {
   subscribeToCloudPulse,
   type LiveStateEnvelope,
 } from "./sanjay-sync";
+import { getBrowserSupabase } from "./supabase-client";
 
 import { extractQrTagId } from "./qr-payload";
 import {
@@ -94,7 +95,7 @@ const INITIAL_HOSPITALS: Hospital[] = [
     status: "AVAILABLE",
     trafficStatus: "MODERATE",
     trafficDelayMin: 3,
-    corridorName: "NH34 · Moti Jheel",
+    corridorName: "NH34 ┬╖ Moti Jheel",
   },
   {
     id: "hosp-city",
@@ -136,7 +137,7 @@ const INITIAL_HOSPITALS: Hospital[] = [
     status: "AVAILABLE",
     trafficStatus: "CLEAR",
     trafficDelayMin: 0,
-    corridorName: "NH34 · Sarvodaya Nagar",
+    corridorName: "NH34 ┬╖ Sarvodaya Nagar",
   },
   {
     id: "hosp-fortune",
@@ -150,7 +151,7 @@ const INITIAL_HOSPITALS: Hospital[] = [
     status: "AVAILABLE",
     trafficStatus: "CLEAR",
     trafficDelayMin: 0,
-    corridorName: "NH34 · Kalyanpur Rd",
+    corridorName: "NH34 ┬╖ Kalyanpur Rd",
   },
 ];
 
@@ -265,7 +266,7 @@ function makeInitialCases(ts: string): RescueCase[] {
           bodyZone: "chest",
           description: "Collared cotton shirt",
           color: "Blue",
-          conditionNote: "Muddy / soaked — unreliable standalone clue",
+          conditionNote: "Muddy / soaked ΓÇö unreliable standalone clue",
           source: "AI_VISION",
           verified: false,
           timestamp: ts,
@@ -277,14 +278,14 @@ function makeInitialCases(ts: string): RescueCase[] {
           id: "tr-42-1",
           stepType: "GPS_LOCK",
           summary: "Sample Kanpur location loaded (Moti Jheel, 26.4758, 80.3168)",
-          evidenceRef: "[Demo Location · Not Live GPS]",
+          evidenceRef: "[Demo Location ┬╖ Not Live GPS]",
           timestamp: ts,
         },
         {
           id: "tr-42-2",
           stepType: "VISION_EXTRACT",
           summary: "Sample data: 2 preloaded observations + 3 restricted ID clues",
-          evidenceRef: "[Sample Data · UNVERIFIED]",
+          evidenceRef: "[Sample Data ┬╖ UNVERIFIED]",
           reasoning:
             "Clothing marked muddy; tattoo and watch prioritized in Restricted ID Vault for authorized review.",
           timestamp: ts,
@@ -310,7 +311,7 @@ function makeInitialCases(ts: string): RescueCase[] {
         updatedAt: ts,
       },
       personProfile: {
-        summaryLine: "Medium-complexioned adult female · Green cotton kurta · Silver bangle",
+        summaryLine: "Medium-complexioned adult female ┬╖ Green cotton kurta ┬╖ Silver bangle",
         complexion: "Medium brown complexion",
         hair: "Long dark hair, tied back",
         clothing: "Green cotton kurta",
@@ -361,7 +362,7 @@ function makeInitialCases(ts: string): RescueCase[] {
           id: "tr-19-1",
           stepType: "ALERT_V1",
           summary: "Load-balanced to Regency Hospital (Sarvodaya Nagar)",
-          evidenceRef: "[Hospital Desk · 11m]",
+          evidenceRef: "[Hospital Desk ┬╖ 11m]",
           timestamp: ts,
         },
       ],
@@ -385,7 +386,7 @@ function makeInitialCases(ts: string): RescueCase[] {
         updatedAt: ts,
       },
       personProfile: {
-        summaryLine: "Adult male · White round-neck t-shirt · Scar above right brow",
+        summaryLine: "Adult male ┬╖ White round-neck t-shirt ┬╖ Scar above right brow",
         complexion: "Medium complexion",
         hair: "Short black hair",
         clothing: "White round-neck t-shirt, grey trousers",
@@ -437,7 +438,7 @@ function makeInitialCases(ts: string): RescueCase[] {
           id: "tr-43-1",
           stepType: "ALERT_V1",
           summary: "Routed minor case to Mariampur Hospital (9m)",
-          evidenceRef: "[Load-balanced · Govind Nagar Rd]",
+          evidenceRef: "[Load-balanced ┬╖ Govind Nagar Rd]",
           timestamp: ts,
         },
       ],
@@ -703,7 +704,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     };
     const handleOffline = () => {
       setBrowserOnline(false);
-      toast.warning("Connection lost — updates will queue locally per patient tag");
+      toast.warning("Connection lost ΓÇö updates will queue locally per patient tag");
     };
     syncNavigatorOnline();
     window.addEventListener("online", handleOnline);
@@ -827,15 +828,29 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrated]);
 
-  // Live cloud Postgres hydration & refresh signal via /api/cases (auto-activates when SUPABASE_SERVICE_ROLE_KEY is set on server)
+  // Hydrate optional cloud records using the current staff session.
   useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
 
     const pullFromCloud = async () => {
       try {
-        const res = await fetch("/api/cases", { cache: "no-store" });
-        if (!res.ok || cancelled) return;
+        const session = await getBrowserSupabase()?.auth.getSession();
+        if (cancelled) return;
+        const token = session?.data.session?.access_token;
+        if (!token) {
+          cloudActiveRef.current = false;
+          return;
+        }
+        const res = await fetch("/api/cases", {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (cancelled) return;
+        if (!res.ok) {
+          cloudActiveRef.current = false;
+          return;
+        }
         const data = (await res.json().catch(() => ({}))) as {
           configured?: boolean;
           hospitals?: Array<{
@@ -932,15 +947,17 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             const rc = remoteCaseMap.get(existing.tagId.toUpperCase());
             if (!rc) return existing;
             remoteCaseMap.delete(existing.tagId.toUpperCase());
-            const keepArrived = existing.status === "ARRIVED_QR_VERIFIED";
-            const nextStatus = keepArrived ? existing.status : rc.status;
+            if (existing.status === "ARRIVED_QR_VERIFIED" || (rc.alert_version || 1) < existing.alertVersion) {
+              return existing;
+            }
+            const nextStatus = rc.status;
             const validCoords = isValidKanpurCoord(rc.lat, rc.lng);
             return {
               ...existing,
               triage: rc.triage,
               status: nextStatus,
               alertVersion: Math.max(existing.alertVersion, rc.alert_version || 1),
-              requiresFreshAck: keepArrived ? false : Boolean(rc.requires_fresh_ack),
+              requiresFreshAck: Boolean(rc.requires_fresh_ack),
               assignedHospitalId: rc.assigned_hospital_id,
               recommendedHospitalId: rc.recommended_hospital_id,
               consciousness: safeConsciousness(rc.consciousness, existing.consciousness),
@@ -1033,10 +1050,17 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     if (cloudPushTimerRef.current !== null) {
       window.clearTimeout(cloudPushTimerRef.current);
     }
-    cloudPushTimerRef.current = window.setTimeout(() => {
+    cloudPushTimerRef.current = window.setTimeout(async () => {
+      const session = await getBrowserSupabase()?.auth.getSession().catch(() => null);
+      const token = session?.data.session?.access_token;
+      if (!token) return;
+      const role = session?.data.session?.user.app_metadata?.role;
       const snap = stateRef.current;
+      if (snap.simulateOffline || !navigator.onLine) return;
       const validCases = snap.cases
-        .filter((c) => isValidKanpurCoord(c.location.lat, c.location.lng))
+        .filter((c) =>
+          c.status !== "ARRIVED_QR_VERIFIED" && isValidKanpurCoord(c.location.lat, c.location.lng)
+        )
         .slice(0, 50)
         .map((c) => ({
           tagId: c.tagId,
@@ -1052,8 +1076,6 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           source: c.location.source,
           landmark: c.location.landmark,
           consciousness: c.consciousness || "Unknown",
-          arrivedHospital: c.arrivedHospital ?? null,
-          arrivedConfirmedBy: c.arrivedConfirmedBy ?? null,
         }));
       const validHospitals = snap.hospitals
         .filter((h) => isValidKanpurCoord(h.lat, h.lng))
@@ -1076,8 +1098,11 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
       void fetch("/api/cases", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cases: validCases, hospitals: validHospitals }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          cases: validCases,
+          hospitals: role === "er_staff" || role === "command_admin" ? validHospitals : [],
+        }),
       })
         .then((res) => {
           if (res.ok) {
@@ -1109,7 +1134,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, simulateOffline }));
     toast[simulateOffline ? "warning" : "success"](
       simulateOffline
-        ? "Offline mode simulated — new updates queue locally"
+        ? "Offline mode simulated ΓÇö new updates queue locally"
         : "Network restored"
     );
   }, []);
@@ -1174,8 +1199,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                 : `Created ${newId} and pinned on Kanpur 3D map (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
             evidenceRef:
               locationSource === "DEMO_LOCATION"
-                ? "[Demo Coordinates · NOT_LIVE_GPS]"
-                : "[Live Intake · NEW_TAG]",
+                ? "[Demo Coordinates ┬╖ NOT_LIVE_GPS]"
+                : "[Live Intake ┬╖ NEW_TAG]",
             timestamp: ts,
           },
         ],
@@ -1187,7 +1212,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         cases: [newCase, ...prev.cases],
         activeTagId: newId,
       }));
-      toast.success(`Created ${newId} — added live to Kanpur 3D map`);
+      toast.success(`Created ${newId} ΓÇö added live to Kanpur 3D map`);
       return newId;
     },
     []
@@ -1197,7 +1222,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     const current = stateRef.current;
     const navigatorOnline = typeof navigator !== "undefined" ? navigator.onLine : browserOnline;
     if (!browserOnline || !navigatorOnline) {
-      toast.warning("Still offline — reconnect to the network before flushing queued updates.");
+      toast.warning("Still offline ΓÇö reconnect to the network before flushing queued updates.");
       return;
     }
     const pendingItems = current.offlineQueue.filter((item) => !item.synced);
@@ -1256,7 +1281,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                         id: uid("tr"),
                         stepType: "ALERT_V1",
                         summary: `Replayed queued alert for ${itemTagId} to ${targetHosp.shortName}`,
-                        evidenceRef: `[Outbox Replay · ${ts}]`,
+                        evidenceRef: `[Outbox Replay ┬╖ ${ts}]`,
                         timestamp: ts,
                       },
                       ...c.traces,
@@ -1339,7 +1364,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               const accSuffix =
                 nextLoc.source === "DEMO_LOCATION" && nextLoc.accuracyM <= 0
                   ? ""
-                  : ` · ±${Math.round(nextLoc.accuracyM)}m`;
+                  : ` ┬╖ ┬▒${Math.round(nextLoc.accuracyM)}m`;
               return {
                 ...c,
                 location: nextLoc,
@@ -1403,7 +1428,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                 id: uid("tr"),
                 stepType: "VISION_EXTRACT",
                 summary: `Medic confirmed suggested triage: ${level === "AMBER" ? "YELLOW" : level}`,
-                evidenceRef: `[MEDIC_CONFIRMED · ${ts}]`,
+                evidenceRef: `[MEDIC_CONFIRMED ┬╖ ${ts}]`,
                 reasoning: reason,
                 timestamp: ts,
               },
@@ -1528,7 +1553,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   id: uid("tr"),
                   stepType: obs.source === "VOICE_RESPONDER" ? "VOICE_PARSE" : "VISION_EXTRACT",
                   summary: `Added injury note: ${obs.label}`,
-                  evidenceRef: `[${obs.source} · ${ts}]`,
+                  evidenceRef: `[${obs.source} ┬╖ ${ts}]`,
                   timestamp: ts,
                 },
                 ...c.traces,
@@ -1557,7 +1582,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                 id: uid("tr"),
                 stepType: "ID_VAULT",
                 summary: `Stored restricted ${trait.category} clue (${trait.bodyZone})`,
-                evidenceRef: `[Restricted ID Vault · ${trait.source}]`,
+                evidenceRef: `[Restricted ID Vault ┬╖ ${trait.source}]`,
                 timestamp: ts,
               },
               ...c.traces,
@@ -1646,7 +1671,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   level: payload.suggestedTriage,
                   reason:
                     payload.triageReason ||
-                    "Visible cue detected — medic confirmation required",
+                    "Visible cue detected ΓÇö medic confirmation required",
                 }
               : c.suggestedTriage ?? null;
 
@@ -1666,7 +1691,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   summary: nextProfile
                     ? `Drafted ${c.tagId}: ${nextProfile.summaryLine}`
                     : `Drafted ${newObs.length} visible finding(s) from ${payload.sourceLabel}`,
-                  evidenceRef: `[${payload.sourceLabel} · UNVERIFIED_DRAFT]`,
+                  evidenceRef: `[${payload.sourceLabel} ┬╖ UNVERIFIED_DRAFT]`,
                   reasoning: payload.suggestedTriage
                     ? `Suggested ${payload.suggestedTriage === "AMBER" ? "YELLOW" : payload.suggestedTriage} (${nextSuggestedTriage?.reason}). Medic confirmation required before triage changes.`
                     : payload.triageReason ||
@@ -1762,7 +1787,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           : hosp.icuFull
           ? `${hosp.shortName} ICU is full`
           : `${hosp.shortName} has 0 trauma beds available`;
-        toast.warning(`Cannot send pre-alert — ${reason}.`);
+        toast.warning(`Cannot send pre-alert ΓÇö ${reason}.`);
         return;
       }
       const eta = effectiveEta(hosp);
@@ -1795,7 +1820,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
             ],
           };
         });
-        toast.warning("Offline — alert queued locally (tap queued badge when online)");
+        toast.warning("Offline ΓÇö alert queued locally (tap queued badge when online)");
         return;
       }
 
@@ -1821,7 +1846,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   summary: simulateMadhurajRequest
                     ? `Demo request staged at ${hosp.name}; awaiting simulated response`
                     : `Sent Pre-Alert v${c.alertVersion} to ${hosp.name}`,
-                  evidenceRef: `[ETA ${eta}m · ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
+                  evidenceRef: `[ETA ${eta}m ┬╖ ${c.triage === "AMBER" ? "YELLOW" : c.triage}]`,
                   reasoning:
                     "Escalated for emergency medic review. Vision/voice inputs remain drafts until clinician confirmation.",
                   timestamp: ts,
@@ -1900,7 +1925,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         };
         if (mySeq !== agentSeqRef.current) return;
         const ts = nowIst();
-        const steps = (data.trace ?? []).map((t) => `${t.tool} (${t.latencyMs}ms)`).join(" → ");
+        const steps = (data.trace ?? []).map((t) => `${t.tool} (${t.latencyMs}ms)`).join(" ΓåÆ ");
         const cleanReasoning = String(data.reasoning ?? "")
           .replace(/[#*_`>|]+/g, " ")
           .replace(/\s{2,}/g, " ")
@@ -1924,7 +1949,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   id: uid("tr"),
                   stepType: "HOSPITAL_SCORE",
                   summary: `Agent [${data.engine}]: ${steps || "rescored hospitals"}`,
-                  evidenceRef: `[POST /api/agent · ${data.totalLatencyMs}ms]`,
+                  evidenceRef: `[POST /api/agent ┬╖ ${data.totalLatencyMs}ms]`,
                   reasoning: cleanReasoning,
                   requiresApproval: false,
                   timestamp: ts,
@@ -1993,10 +2018,10 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                             summary: `${declinedHosp?.name ?? hospitalId} declined (${reason}). Recommending ${
                               nextBest?.name ?? "District Control manual dispatch"
                             }`,
-                            evidenceRef: `[Hospital Status · ${ts}]`,
+                            evidenceRef: `[Hospital Status ┬╖ ${ts}]`,
                             reasoning: nextBest
                               ? `Selected ${nextBest.name}: ${nextBest.traumaBeds} beds, ICU OPEN, ${effectiveEta(nextBest)}m ETA. Awaiting responder approval.`
-                              : "No automated trauma capacity with open ICU remaining — escalate to District Control.",
+                              : "No automated trauma capacity with open ICU remaining ΓÇö escalate to District Control.",
                             requiresApproval: Boolean(nextBest),
                             approved: false,
                             timestamp: ts,
@@ -2022,8 +2047,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         });
         toast.error(
           nextBest
-            ? `Hospital declined — approve reroute to ${nextBest.shortName}`
-            : "All hospitals full/declined — escalate to District Control"
+            ? `Hospital declined ΓÇö approve reroute to ${nextBest.shortName}`
+            : "All hospitals full/declined ΓÇö escalate to District Control"
         );
       } else {
         const declinedName =
@@ -2052,7 +2077,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       hosp.traumaBeds <= 0 ||
       hosp.trafficStatus === "BLOCKED"
     ) {
-      toast.warning("No eligible open hospital available — escalate to District Control.");
+      toast.warning("No eligible open hospital available ΓÇö escalate to District Control.");
       return;
     }
     const ts = nowIst();
@@ -2077,8 +2102,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
               {
                 id: uid("tr"),
                 stepType: "REROUTE",
-                summary: `Reroute request sent to ${hosp.name} — awaiting explicit hospital acceptance`,
-                evidenceRef: `[ALERT_SENT · ${ts}]`,
+                summary: `Reroute request sent to ${hosp.name} ΓÇö awaiting explicit hospital acceptance`,
+                evidenceRef: `[ALERT_SENT ┬╖ ${ts}]`,
                 timestamp: ts,
               },
               ...c.traces.map((t) =>
@@ -2090,7 +2115,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
         ),
       };
     });
-    toast.info(`Reroute request sent to ${hosp.shortName} — awaiting hospital acceptance`);
+    toast.info(`Reroute request sent to ${hosp.shortName} ΓÇö awaiting hospital acceptance`);
   }, [updateCaseById]);
 
   const cycleHospitalTraffic = useCallback(
@@ -2118,7 +2143,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
       const summary = `${target.shortName} (${target.corridorName ?? "route"}): ${picked.label}`;
       const reasoning = best
         ? `Rescored hospitals by traffic-adjusted ETA. Recommending ${best.shortName} (${effectiveEta(best)}m total, ${best.traumaBeds} beds).`
-        : "No unblocked hospital with open beds available — manual dispatch review required.";
+        : "No unblocked hospital with open beds available ΓÇö manual dispatch review required.";
 
       setState((prev) => ({
         ...prev,
@@ -2133,7 +2158,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                 id: uid("tr"),
                 stepType: "HOSPITAL_SCORE",
                 summary,
-                evidenceRef: "[Traffic Corridor · Simulated]",
+                evidenceRef: "[Traffic Corridor ┬╖ Simulated]",
                 reasoning,
                 timestamp: ts,
               },
@@ -2238,7 +2263,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                     summary: shouldDecrement
                       ? `${h.name} accepted incoming request for ${caseItem.tagId} (1 trauma bed reserved)`
                       : `${h.name} acceptance re-confirmed for ${caseItem.tagId} (bed already reserved)`,
-                    evidenceRef: `[ER Desk · ${ts}]`,
+                    evidenceRef: `[ER Desk ┬╖ ${ts}]`,
                     timestamp: ts,
                   },
                   ...caseItem.traces,
@@ -2301,7 +2326,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   id: uid("tr"),
                   stepType: "ALERT_V2",
                   summary: `Escalated to Alert v${nextVersion}: ${label}`,
-                  evidenceRef: `[${source} · ${bodyZone} · ${ts}]`,
+                  evidenceRef: `[${source} ┬╖ ${bodyZone} ┬╖ ${ts}]`,
                   reasoning:
                     "Critical danger sign reported mid-transport. Hospital must issue fresh acknowledgement.",
                   timestamp: ts,
@@ -2313,7 +2338,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
           prev
         ),
       }));
-      toast.error(`Alert escalated: ${label} — fresh hospital ack required`);
+      toast.error(`Alert escalated: ${label} ΓÇö fresh hospital ack required`);
     },
     [updateActiveCase]
   );
@@ -2365,9 +2390,9 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                 id: uid("tr"),
                 stepType: "VOICE_RETRACTED",
                 summary: removedObs
-                  ? `Retracted voice alert "${removedObs.label}" (Alert v${prevVersion} → v${nextVersion})`
-                  : `Reverted escalation Alert v${prevVersion} → v${nextVersion}`,
-                evidenceRef: `[VOICE_RETRACTED · ${ts}]`,
+                  ? `Retracted voice alert "${removedObs.label}" (Alert v${prevVersion} ΓåÆ v${nextVersion})`
+                  : `Reverted escalation Alert v${prevVersion} ΓåÆ v${nextVersion}`,
+                evidenceRef: `[VOICE_RETRACTED ┬╖ ${ts}]`,
                 reasoning:
                   "Responder retracted the most recent mid-transport escalation; fresh ack cleared.",
                 timestamp: ts,
@@ -2408,7 +2433,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   id: uid("tr"),
                   stepType: "ALERT_V2",
                   summary: `${actor} re-acknowledged Alert v${c.alertVersion}`,
-                  evidenceRef: `[ER Desk · ${ts}]`,
+                  evidenceRef: `[ER Desk ┬╖ ${ts}]`,
                   timestamp: ts,
                 },
                 ...c.traces,
@@ -2443,8 +2468,8 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                 {
                   id: uid("tr"),
                   stepType: "QR_CHECK",
-                  summary: `BLOCKED wrong QR scan: ${cleaned || "EMPTY"} ≠ ${expected}`,
-                  evidenceRef: "[QR Scanner · SAFETY GUARD]",
+                  summary: `BLOCKED wrong QR scan: ${cleaned || "EMPTY"} Γëá ${expected}`,
+                  evidenceRef: "[QR Scanner ┬╖ SAFETY GUARD]",
                   timestamp: ts,
                 },
                 ...c.traces,
@@ -2542,7 +2567,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                     id: uid("tr"),
                     stepType: "QR_CHECK",
                     summary: `BLOCKED QR verification by server: ${errMsg}`,
-                    evidenceRef: `[QR_SERVER_ERROR · HTTP ${res.status}]`,
+                    evidenceRef: `[QR_SERVER_ERROR ┬╖ HTTP ${res.status}]`,
                     timestamp: ts,
                   },
                   ...c.traces,
@@ -2607,7 +2632,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
                   stepType: "QR_CHECK",
                   summary: `Physical QR handoff confirmed: ${expected} at ${hospName}`,
                   evidenceRef:
-                    serverData.evidenceRef || `[QR_VERIFIED · ${arrivedAt} · ${confirmedBy}]`,
+                    serverData.evidenceRef || `[QR_VERIFIED ┬╖ ${arrivedAt} ┬╖ ${confirmedBy}]`,
                   timestamp: arrivedAt,
                 },
                 ...c.traces,
@@ -2676,37 +2701,37 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
     const eta = hosp ? effectiveEta(hosp) : 6;
     if (c.status === "ARRIVED_QR_VERIFIED") {
       return {
-        answerHi: `हाँ। ${c.arrivedHospital ?? "अस्पताल"} ने ${c.arrivedAt} बजे क्यूआर टैग ${c.tagId} से पहुँचने की पुष्टि की।`,
+        answerHi: `αñ╣αñ╛αñüαÑñ ${c.arrivedHospital ?? "αñàαñ╕αÑìαñ¬αññαñ╛αñ▓"} αñ¿αÑç ${c.arrivedAt} αñ¼αñ£αÑç αñòαÑìαñ»αÑéαñåαñ░ αñƒαÑêαñù ${c.tagId} αñ╕αÑç αñ¬αñ╣αÑüαñüαñÜαñ¿αÑç αñòαÑÇ αñ¬αÑüαñ╖αÑìαñƒαñ┐ αñòαÑÇαÑñ`,
         answerEn: `Yes. ${c.arrivedHospital ?? "Hospital"} confirmed physical arrival of ${c.tagId} via QR scan at ${c.arrivedAt}.`,
-        evidence: `[QR_VERIFIED · ${c.arrivedAt} · ${c.arrivedConfirmedBy ?? "ER Desk"}]`,
+        evidence: `[QR_VERIFIED ┬╖ ${c.arrivedAt} ┬╖ ${c.arrivedConfirmedBy ?? "ER Desk"}]`,
       };
     }
     if (c.status === "DETERIORATION_UPDATE") {
       return {
-        answerHi: `अभी नहीं। ${hosp?.name ?? "अस्पताल"} को अपडेटेड अलर्ट v${c.alertVersion} भेजा गया है। नई पुष्टि और क्यूआर स्कैन बाकी है।`,
+        answerHi: `αñàαñ¡αÑÇ αñ¿αñ╣αÑÇαñéαÑñ ${hosp?.name ?? "αñàαñ╕αÑìαñ¬αññαñ╛αñ▓"} αñòαÑï αñàαñ¬αñíαÑçαñƒαÑçαñí αñàαñ▓αñ░αÑìαñƒ v${c.alertVersion} αñ¡αÑçαñ£αñ╛ αñùαñ»αñ╛ αñ╣αÑêαÑñ αñ¿αñê αñ¬αÑüαñ╖αÑìαñƒαñ┐ αñöαñ░ αñòαÑìαñ»αÑéαñåαñ░ αñ╕αÑìαñòαÑêαñ¿ αñ¼αñ╛αñòαÑÇ αñ╣αÑêαÑñ`,
         answerEn: `Not yet. Updated alert v${c.alertVersion} sent to ${hosp?.name ?? "hospital"}. Fresh acknowledgement and QR arrival scan are still pending.`,
-        evidence: `[ALERT_V${c.alertVersion} · REQUIRES_FRESH_ACK]`,
+        evidence: `[ALERT_V${c.alertVersion} ┬╖ REQUIRES_FRESH_ACK]`,
       };
     }
     if (c.status === "ACCEPTED" || c.status === "RE_ACKNOWLEDGED") {
       return {
-        answerHi: `${hosp?.name ?? "अस्पताल"} ने अनुरोध स्वीकार किया है। पहुँचने की क्यूआर पुष्टि अभी बाकी है (अनुमानित ${eta} मिनट)।`,
+        answerHi: `${hosp?.name ?? "αñàαñ╕αÑìαñ¬αññαñ╛αñ▓"} αñ¿αÑç αñàαñ¿αÑüαñ░αÑïαñº αñ╕αÑìαñ╡αÑÇαñòαñ╛αñ░ αñòαñ┐αñ»αñ╛ αñ╣αÑêαÑñ αñ¬αñ╣αÑüαñüαñÜαñ¿αÑç αñòαÑÇ αñòαÑìαñ»αÑéαñåαñ░ αñ¬αÑüαñ╖αÑìαñƒαñ┐ αñàαñ¡αÑÇ αñ¼αñ╛αñòαÑÇ αñ╣αÑê (αñàαñ¿αÑüαñ«αñ╛αñ¿αñ┐αññ ${eta} αñ«αñ┐αñ¿αñƒ)αÑñ`,
         answerEn: `${hosp?.name ?? "Hospital"} has accepted (${eta} min ETA). Physical QR arrival confirmation is still pending.`,
-        evidence: `[STATUS: ${c.status} · NOT_QR_VERIFIED]`,
+        evidence: `[STATUS: ${c.status} ┬╖ NOT_QR_VERIFIED]`,
       };
     }
     if (c.status === "HOSPITAL_DECLINED") {
       const rec = current.hospitals.find((h) => h.id === c.recommendedHospitalId);
       return {
-        answerHi: `निकटतम अस्पताल ने मना किया है। ${rec?.name ?? "वैकल्पिक अस्पताल"} के लिए आपकी मंज़ूरी बाकी है।`,
+        answerHi: `αñ¿αñ┐αñòαñƒαññαñ« αñàαñ╕αÑìαñ¬αññαñ╛αñ▓ αñ¿αÑç αñ«αñ¿αñ╛ αñòαñ┐αñ»αñ╛ αñ╣αÑêαÑñ ${rec?.name ?? "αñ╡αÑêαñòαñ▓αÑìαñ¬αñ┐αñò αñàαñ╕αÑìαñ¬αññαñ╛αñ▓"} αñòαÑç αñ▓αñ┐αñÅ αñåαñ¬αñòαÑÇ αñ«αñéαñ£αñ╝αÑéαñ░αÑÇ αñ¼αñ╛αñòαÑÇ αñ╣αÑêαÑñ`,
         answerEn: `Closest hospital declined. Reroute to ${rec?.name ?? "backup hospital"} is awaiting approval.`,
-        evidence: `[HOSPITAL_DECLINED · REROUTE_PENDING]`,
+        evidence: `[HOSPITAL_DECLINED ┬╖ REROUTE_PENDING]`,
       };
     }
     return {
-      answerHi: `टैग ${c.tagId} अभी घटनास्थल पर दर्ज है। अस्पताल की पुष्टि अभी नहीं हुई है।`,
+      answerHi: `αñƒαÑêαñù ${c.tagId} αñàαñ¡αÑÇ αñÿαñƒαñ¿αñ╛αñ╕αÑìαñÑαñ▓ αñ¬αñ░ αñªαñ░αÑìαñ£ αñ╣αÑêαÑñ αñàαñ╕αÑìαñ¬αññαñ╛αñ▓ αñòαÑÇ αñ¬αÑüαñ╖αÑìαñƒαñ┐ αñàαñ¡αÑÇ αñ¿αñ╣αÑÇαñé αñ╣αÑüαñê αñ╣αÑêαÑñ`,
       answerEn: `Case ${c.tagId} is at scene. Hospital confirmation is still pending.`,
-      evidence: `[STATUS: ${c.status} · ${c.location.source}]`,
+      evidence: `[STATUS: ${c.status} ┬╖ ${c.location.source}]`,
     };
   }, []);
 

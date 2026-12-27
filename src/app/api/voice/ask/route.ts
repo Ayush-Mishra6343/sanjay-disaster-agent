@@ -1,3 +1,4 @@
+import { arrivalStatusReply, isArrivalQuestion } from "@/lib/arrival-status";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import {
@@ -188,45 +189,6 @@ interface AskBody {
     trafficStatus: string;
     status: string;
   }[];
-}
-
-function isArrivalQuestion(text: string) {
-  return /पहु(?:ँ|ं)?च|\b(?:arriv(?:e[ds]?|ing|al)|reach(?:ed|es)?|status)\b/iu.test(text);
-}
-
-function arrivalStatusReply(c: NonNullable<AskBody["activeCase"]>, utterance: string) {
-  const requestedTag = utterance.match(/\bSJ-\d+\b/i)?.[0].toUpperCase();
-  if (requestedTag && requestedTag !== c.tagId?.toUpperCase()) {
-    return {
-      intent: "status_check",
-      replyHi: `अस्पताल पहुँचने की स्थिति देखने के लिए ${requestedTag} चुनें।`,
-      replyEn: `Select ${requestedTag} to check its hospital arrival status.`,
-      evidence: "[STATUS · SELECT_CASE]",
-      observation: null,
-      action: null as VoiceAction,
-    };
-  }
-  const status = c.status ?? "CAPTURED";
-  const arrived = status === "ARRIVED_QR_VERIFIED" && c.arrivedHospital && c.arrivedAt;
-  const accepted = (status === "ACCEPTED" || status === "RE_ACKNOWLEDGED") && c.assignedHospital;
-  return {
-    intent: "status_check",
-    replyHi: arrived
-      ? `हाँ। ${c.arrivedHospital} ने ${c.arrivedAt} पर क्यूआर स्कैन से पहुँचने की पुष्टि की।`
-      : accepted
-        ? "अभी नहीं। अस्पताल ने अनुरोध स्वीकार किया है। पहुँचने की क्यूआर पुष्टि अभी बाकी है।"
-        : "अस्पताल पहुँचने की क्यूआर पुष्टि अभी बाकी है।",
-    replyEn: arrived
-      ? `${c.arrivedHospital} verified arrival of ${c.tagId ?? "the patient"} by QR at ${c.arrivedAt}.`
-      : accepted
-        ? `${c.assignedHospital} accepted the request. QR arrival confirmation is still pending.`
-        : "QR arrival confirmation is still pending.",
-    evidence: arrived
-      ? "[STATUS · ARRIVED_QR_VERIFIED]"
-      : `[STATUS · ${status === "ARRIVED_QR_VERIFIED" ? "PENDING" : status}]`,
-    observation: null,
-    action: null as VoiceAction,
-  };
 }
 
 function deterministicFallback(utterance: string, body: AskBody) {

@@ -1,7 +1,7 @@
 /**
  * Server-side cloud persistence endpoint for operational disaster-response records.
  * Security invariants:
- * - Requires SUPABASE_SERVICE_ROLE_KEY on the server (never exposes DB writes to anon key).
+ * - Requires a verified staff session before accessing the server-side Supabase client.
  * - Never returns or mutates Restricted ID Vault tables (`id_traits`, `id_access_audit`).
  * - Validates coordinates stay inside Kanpur bounds and caps payload size & rate.
  * - Accepts single-case upsert (backwards-compatible) OR `{ cases, hospitals }` batch upsert.
@@ -41,8 +41,6 @@ const CaseUpsertSchema = z.object({
   source: z.enum(["AUTO_GPS", "MANUAL_PIN", "VOICE_LANDMARK", "DEMO_LOCATION"]),
   landmark: z.string().trim().max(160),
   consciousness: z.string().trim().max(40).default("Unknown"),
-  arrivedHospital: z.string().trim().max(120).nullable().optional(),
-  arrivedConfirmedBy: z.string().trim().max(80).nullable().optional(),
 });
 
 const HospitalUpsertSchema = z.object({
@@ -70,6 +68,31 @@ function hasServiceRoleKey(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
+const CASE_ROLES = new Set(["responder", "er_staff", "command_admin"]);
+
+async function requireCaseAccess(req: NextRequest) {
+  const token = req.headers.get("authorization")?.match(/^Bearer[ \t]+(\S+)$/i)?.[1];
+  if (!token) {
+    return { response: secureJson({ error: "Staff sign-in required.", code: "UNAUTHORIZED" }, { status: 401 }) };
+  }
+
+  const client = getServerSupabase();
+  if (!client) {
+    return { response: secureJson({ error: "Case storage unavailable." }, { status: 503 }) };
+  }
+
+  const { data, error } = await client.auth.getUser(token);
+  if (error || !data.user) {
+    return { response: secureJson({ error: "Invalid or expired staff session.", code: "UNAUTHORIZED" }, { status: 401 }) };
+  }
+  const role = String(data.user.app_metadata?.role ?? "");
+  if (!CASE_ROLES.has(role)) {
+    return { response: secureJson({ error: "Case access requires a staff role.", code: "FORBIDDEN" }, { status: 403 }) };
+  }
+
+  return { client, role };
+}
+
 export async function GET(req: NextRequest) {
   const limited = enforceRateLimit(req, "api:cases:get", 60, 60_000);
   if (limited) return limited;
@@ -83,10 +106,9 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const sb = getServerSupabase();
-  if (!sb) {
-    return secureJson({ configured: false, cases: [], hospitals: [] });
-  }
+  const access = await requireCaseAccess(req);
+  if (access.response) return access.response;
+  const sb = access.client;
 
   const [hospRes, casesRes] = await Promise.all([
     sb.from("hospitals").select("*").order("eta_minutes", { ascending: true }),
@@ -126,6 +148,10 @@ export async function POST(req: NextRequest) {
       { status: 503 }
     );
   }
+
+  const access = await requireCaseAccess(req);
+  if (access.response) return access.response;
+  const sb = access.client;
 
   const body = await readJsonWithLimit(req, 64_000);
   if (!body.ok) return body.response;
@@ -174,7 +200,20 @@ export async function POST(req: NextRequest) {
     caseList = [parsedSingle.data];
   }
 
+  if (hospitalList.length > 0 && access.role === "responder") {
+    return secureJson(
+      { error: "Hospital updates require ER or command staff.", code: "FORBIDDEN" },
+      { status: 403 },
+    );
+  }
+
   for (const c of caseList) {
+    if (c.status === "ARRIVED_QR_VERIFIED") {
+      return secureJson(
+        { error: "Use the hospital QR handoff to confirm arrival.", code: "QR_VERIFICATION_REQUIRED" },
+        { status: 409 },
+      );
+    }
     if (!isValidKanpurCoord(c.lat, c.lng)) {
       return secureJson(
         { error: `Coordinates outside Kanpur bounds for ${c.tagId}`, code: "INVALID_COORDS" },
@@ -189,11 +228,6 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-  }
-
-  const sb = getServerSupabase();
-  if (!sb) {
-    return secureJson({ error: "Supabase unavailable" }, { status: 503 });
   }
 
   if (hospitalList.length > 0) {
@@ -220,37 +254,55 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  if (caseList.length > 0) {
-    const { error: cErr } = await sb.from("rescue_cases").upsert(
-      caseList.map((c) => ({
-        tag_id: c.tagId.toUpperCase(),
-        triage: c.triage,
-        status: c.status,
-        alert_version: c.alertVersion,
-        requires_fresh_ack: c.requiresFreshAck,
-        assigned_hospital_id: c.assignedHospitalId,
-        recommended_hospital_id: c.recommendedHospitalId,
-        lat: c.lat,
-        lng: c.lng,
-        gps_accuracy_m: c.accuracyM,
-        gps_source: c.source,
-        landmark: sanitizeUserText(c.landmark, 160),
-        consciousness: sanitizeUserText(c.consciousness, 40),
-        arrived_hospital: c.arrivedHospital ? sanitizeUserText(c.arrivedHospital, 120) : null,
-        arrived_confirmed_by: c.arrivedConfirmedBy
-          ? sanitizeUserText(c.arrivedConfirmedBy, 80)
-          : null,
-      })),
-      { onConflict: "tag_id" }
-    );
-    if (cErr) {
-      return secureJson({ error: "Failed to persist cases" }, { status: 500 });
+  let updatedCases = 0;
+  for (const c of caseList) {
+    const tagId = c.tagId.toUpperCase();
+    const changes = {
+      triage: c.triage,
+      status: c.status,
+      alert_version: c.alertVersion,
+      requires_fresh_ack: c.requiresFreshAck,
+      assigned_hospital_id: c.assignedHospitalId,
+      recommended_hospital_id: c.recommendedHospitalId,
+      lat: c.lat,
+      lng: c.lng,
+      gps_accuracy_m: c.accuracyM,
+      gps_source: c.source,
+      landmark: sanitizeUserText(c.landmark, 160),
+      consciousness: sanitizeUserText(c.consciousness, 40),
+    };
+    const updated = await sb.from("rescue_cases")
+      .update(changes)
+      .eq("tag_id", tagId)
+      .lte("alert_version", c.alertVersion)
+      .neq("status", "ARRIVED_QR_VERIFIED")
+      .select("tag_id")
+      .maybeSingle();
+
+    if (updated.error) {
+      return secureJson({ error: "Failed to persist case" }, { status: 500 });
     }
+    if (!updated.data) {
+      const inserted = await sb.from("rescue_cases").insert({ tag_id: tagId, ...changes });
+      if (inserted.error?.code === "23505") {
+        if (isBatch) continue;
+        return secureJson(
+          { error: "The case already exists or changed during the request. Refresh it before retrying.", code: "CASE_CONFLICT" },
+          { status: 409 }
+        );
+      }
+      if (inserted.error) {
+        return secureJson({ error: "Failed to persist case" }, { status: 500 });
+      }
+    }
+    updatedCases++;
   }
+
+  if (!isBatch) return secureJson({ ok: true, tagId: caseList[0].tagId.toUpperCase() });
 
   return secureJson({
     ok: true,
-    updatedCases: caseList.length,
+    updatedCases,
     updatedHospitals: hospitalList.length,
   });
 }

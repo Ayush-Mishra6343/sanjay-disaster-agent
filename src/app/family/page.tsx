@@ -205,7 +205,7 @@ export default function FamilyReunificationPage() {
 
   return (
     <div lang={isHi ? "hi" : "en"} className="flex-1 w-full">
-      <div className="w-full max-w-4xl mx-auto px-4 lg:px-8 pt-6 pb-28 sm:pb-16 space-y-8">
+      <div className="w-full max-w-4xl mx-auto px-4 lg:px-8 pt-6 pb-28 md:pb-16 space-y-8">
         {/* Compassionate Header */}
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
           <div className="space-y-1.5 max-w-xl">
@@ -222,7 +222,7 @@ export default function FamilyReunificationPage() {
           <button
             type="button"
             onClick={() => setLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"))}
-            className="h-9 px-3.5 rounded-full glass-sheet text-xs font-mono-nums font-semibold cursor-pointer shrink-0"
+            className="min-h-11 px-4 rounded-md glass-sheet text-sm font-semibold cursor-pointer shrink-0"
           >
             {isHi ? "Switch to English" : "हिंदी में देखें"}
           </button>
@@ -239,7 +239,7 @@ export default function FamilyReunificationPage() {
         </div>
 
         {/* Search Form */}
-        <form onSubmit={handleSearch} className="surface-panel rounded-2xl p-4 sm:p-5 space-y-3">
+        <form onSubmit={handleSearch} className="surface-panel rounded-lg p-4 sm:p-6 space-y-4">
           <label htmlFor="family-search-input" className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             {isHi ? "विवरण लिखें" : "Describe the missing person"}
           </label>
@@ -253,9 +253,9 @@ export default function FamilyReunificationPage() {
                   ? "उदा.: नीली चेक शर्ट, बाएँ हाथ पर पक्षी का टैटू, काली घड़ी…"
                   : "e.g., blue checkered shirt, bird tattoo, black watch, green kurta…"
               }
-              className="flex-1 h-11 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-ops-fill)]"
+              className="min-h-11 w-full min-w-0 sm:flex-1 rounded-md bg-[var(--bg-card-inner)] border border-[var(--border-strong)] px-3.5 text-base"
             />
-            <Button type="submit" className="h-11 rounded-xl px-5 bg-[var(--text-primary)] text-[var(--bg-canvas)] font-semibold">
+            <Button type="submit" className="min-h-11 rounded-md px-5 bg-[var(--accent-ops-fill)] text-white font-semibold">
               <Search className="h-4 w-4" />
               {isHi ? "खोजें" : "Search Tags"}
             </Button>
@@ -273,7 +273,7 @@ export default function FamilyReunificationPage() {
                   setQuery(sample);
                   handleSearch(undefined, sample);
                 }}
-                className="rounded-full px-3 py-1 bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="min-h-9 rounded-md px-3 py-1 bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 {sample}
               </button>
@@ -404,12 +404,17 @@ export default function FamilyReunificationPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
+              aria-label={isHi ? "आपका नाम" : "Your name"}
+              autoComplete="name"
               value={reporterName}
               onChange={(e) => setReporterName(e.target.value)}
               placeholder={isHi ? "आपका नाम" : "Your name"}
               className="h-10 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-ops-fill)]"
             />
             <input
+              type="tel"
+              aria-label={isHi ? "फ़ोन नंबर" : "Phone number"}
+              autoComplete="tel"
               value={contact}
               onChange={(e) => setContact(e.target.value)}
               placeholder={isHi ? "फ़ोन नंबर" : "Phone number"}

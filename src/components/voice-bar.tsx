@@ -1,5 +1,6 @@
 "use client";
 
+import { arrivalStatusReply, isQuickArrivalQuestion } from "@/lib/arrival-status";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
@@ -560,12 +561,50 @@ export function VoiceBar({ floating = false }: { floating?: boolean }) {
         return;
       }
 
+      if ((activeLang === "en-IN" || activeLang === "hi-IN") && isQuickArrivalQuestion(trimmed)) {
+        const assigned = hospitals.find((hospital) => hospital.id === activeCase.assignedHospitalId);
+        const status = arrivalStatusReply(
+          { ...activeCase, assignedHospital: assigned?.shortName },
+          trimmed
+        );
+        const replyText = activeLang === "hi-IN" ? status.replyHi : status.replyEn;
+        const verified = status.evidence.includes("ARRIVED_QR_VERIFIED");
+        const actionRoute = resolveEvidenceRoute(status.evidence);
+        const engine = "Case record";
+
+        setLastReply({
+          text: replyText,
+          evidence: status.evidence,
+          engine,
+          isAlert: false,
+          statusLabel: verified ? "Confirmed" : undefined,
+          actionRoute,
+          actionLabel: actionRoute ? ROUTE_CTA_LABELS[actionRoute] ?? null : null,
+        });
+        pushHistory(trimmed, replyText, status.evidence, engine);
+        addTrace({
+          stepType: "VOICE_PARSE",
+          summary: `Voice (status_check): "${trimmed.slice(0, 48)}"`,
+          evidenceRef: `${status.evidence} · ${engine}`,
+        });
+        setPhase("idle");
+        void speakWithSarvam(replyText, activeLang).then((ttsEngine) => {
+          setLastReply((previous) =>
+            previous && previous.text === replyText && previous.evidence === status.evidence
+              ? { ...previous, ttsEngine }
+              : previous
+          );
+        });
+        return;
+      }
+
       // Real conversational Gemini+Sarvam Voice Agent turn (/api/voice/ask)
       try {
         const assignedH = hospitals.find((h) => h.id === activeCase.assignedHospitalId);
         const recH = hospitals.find((h) => h.id === activeCase.recommendedHospitalId);
         const res = await fetch("/api/voice/ask", {
           method: "POST",
+          signal: AbortSignal.timeout(15_000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             utterance: trimmed,

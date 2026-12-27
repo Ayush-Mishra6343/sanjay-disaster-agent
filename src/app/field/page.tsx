@@ -446,7 +446,7 @@ function FieldStudio() {
                 </Button>
                 {!canAlertHospital && (
                   <span id="triage-prereq-hint" className="sr-only">
-                    Select a triage priority in Step 2 before alerting a hospital.
+                    Select a triage priority before alerting a hospital.
                   </span>
                 )}
               </div>
@@ -470,163 +470,8 @@ function FieldStudio() {
             />
           </section>
 
-          {/* Right Stage: 1. AUTO PERSON ID -> 2. INJURIES -> 3. QUICK VITALS & NOTE */}
+          {/* Clinical assessment and private identity clues */}
           <section className="lg:col-span-7 flex flex-col gap-6">
-            {/* STEP 1 — AUTO-GENERATED PERSON ID SNAPSHOT */}
-            <div className="surface-panel rounded-2xl p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent-ops)]">
-                  <UserRound className="h-4 w-4" strokeWidth={1.75} />
-                  1 · Identity Clues — Private ({activeCase.tagId})
-                </div>
-
-                {/* Adult / Child (JumpSTART) Toggle */}
-                <div
-                  className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-[11px]"
-                  role="group"
-                  aria-label="Patient age group for triage protocol"
-                >
-                  {(
-                    [
-                      { value: "adult", label: "Adult" },
-                      { value: "child", label: "Child" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = ageGroup === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setAgeGroup(opt.value)}
-                        className={cn(
-                          "min-h-[34px] sm:min-h-[28px] px-2.5 rounded-[6px] font-medium transition-colors cursor-pointer whitespace-nowrap",
-                          active
-                            ? "bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] font-semibold shadow-sm"
-                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <p className="text-sm sm:text-base font-medium leading-snug text-[var(--text-primary)]">
-                {profileSummary}
-              </p>
-
-              {vaultOpen && activeCase.personProfile && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
-                  {activeCase.personProfile.complexion && (
-                    <div>
-                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                        Complexion
-                      </span>
-                      <span className="font-medium">{activeCase.personProfile.complexion}</span>
-                    </div>
-                  )}
-                  {activeCase.personProfile.clothing && (
-                    <div>
-                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                        Clothing
-                      </span>
-                      <span className="font-medium">{activeCase.personProfile.clothing}</span>
-                    </div>
-                  )}
-                  {activeCase.personProfile.hair && (
-                    <div>
-                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                        Hair
-                      </span>
-                      <span className="font-medium">{activeCase.personProfile.hair}</span>
-                    </div>
-                  )}
-                  {activeCase.personProfile.apparentBuild && (
-                    <div>
-                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                        Apparent Build
-                      </span>
-                      <span className="font-medium">{activeCase.personProfile.apparentBuild}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Collapsible Full Restricted ID Vault Details */}
-              <div className="border-t border-[var(--border-hairline)] pt-2">
-                <button
-                  type="button"
-                  aria-expanded={vaultOpen}
-                  onClick={() =>
-                    setVaultOpen((v) => {
-                      const next = !v;
-                      if (next) {
-                        logIdVaultAccess(
-                          "FIELD_RESPONDER",
-                          "Field Unit-1",
-                          `Opened ID clues for ${activeCase.tagId} on Capture`
-                        );
-                      }
-                      return next;
-                    })
-                  }
-                  className="w-full py-1.5 flex items-center justify-between text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    Restricted ID Vault (
-                    {selectedZone
-                      ? `${zoneIds.length} of ${activeCase.idTraits.length}`
-                      : `${activeCase.idTraits.length} clues`}
-                    )
-                  </span>
-                  {vaultOpen ? (
-                    <ChevronUp className="h-4 w-4" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4" />
-                  )}
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {vaultOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.18 }}
-                      className="overflow-hidden divide-y divide-[var(--border-hairline)]"
-                    >
-                      {zoneIds.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() =>
-                            setSelectedZone((prev) => (prev === t.bodyZone ? null : t.bodyZone))
-                          }
-                          className="w-full py-2 flex items-baseline justify-between gap-3 text-left text-xs hover:bg-[var(--bg-subtle)] px-1 rounded cursor-pointer"
-                        >
-                          <span>
-                            <span className="font-medium text-[var(--text-primary)]">
-                              {t.description}
-                            </span>
-                            <span className="ml-2 text-[var(--text-muted)] capitalize">
-                              {t.category}
-                              {t.conditionNote ? ` · ${t.conditionNote}` : ""}
-                            </span>
-                          </span>
-                          <span className="text-[11px] font-medium text-[var(--accent-ops)] shrink-0">
-                            Locate
-                          </span>
-                        </button>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
-
             {/* AI Triage Suggestion Banner — never hide AI suggestion */}
             {suggested && (
               <div
@@ -669,15 +514,47 @@ function FieldStudio() {
               </div>
             )}
 
-            {/* STEP 2 — DETECTED INJURIES & TRIAGE */}
+            {/* Clinical observations and responder priority */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--triage-red)]">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
                   <Stethoscope className="h-4 w-4" strokeWidth={1.75} />
-                  2 · Injuries & Priority ({zoneObs.length})
+                  Injuries and priority ({zoneObs.length})
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-[11px]"
+                  role="group"
+                  aria-label="Patient age group for triage protocol"
+                >
+                  {(
+                    [
+                      { value: "adult", label: "Adult" },
+                      { value: "child", label: "Child" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = ageGroup === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setAgeGroup(opt.value)}
+                        className={cn(
+                          "min-h-10 sm:min-h-8 px-2.5 rounded-[6px] font-medium transition-colors cursor-pointer whitespace-nowrap",
+                          active
+                            ? "bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] font-semibold shadow-sm"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div role="group" aria-label="Triage priority" className="flex flex-wrap items-center gap-1.5">
                   {selectedZone && (
                     <button
                       type="button"
@@ -697,14 +574,14 @@ function FieldStudio() {
                           aria-pressed={active}
                           onClick={() => handleTriageSelect(lvl)}
                           className={cn(
-                            "min-h-[40px] sm:min-h-[34px] px-3 rounded-full text-xs font-semibold border transition-colors cursor-pointer",
+                            "min-h-11 sm:min-h-9 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer",
                             active
                               ? lvl === "RED"
-                                ? "bg-[#b91c1c] text-white border-transparent"
+                                ? "bg-[var(--triage-red-fill)] text-white border-transparent"
                                 : lvl === "AMBER"
-                                ? "bg-[#f59e0b] text-[#0b0e14] border-transparent"
+                                ? "bg-[var(--triage-amber-fill)] text-[var(--triage-amber-on-fill)] border-transparent"
                                 : lvl === "GREEN"
-                                ? "bg-[#047857] text-white border-transparent"
+                                ? "bg-[var(--triage-green-fill)] text-white border-transparent"
                                 : "bg-[#18181b] text-white border-white/25"
                               : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                           )}
@@ -714,7 +591,6 @@ function FieldStudio() {
                       );
                     }
                   )}
-                </div>
               </div>
 
               {hasSampleFindings && (
@@ -974,12 +850,135 @@ function FieldStudio() {
                 Add
               </Button>
             </div>
+
+            {/* Private identity clues */}
+            <div className="surface-panel rounded-lg p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent-ops)]">
+                  <UserRound className="h-4 w-4" strokeWidth={1.75} />
+                  Private identity clues
+                </div>
+              </div>
+
+              <p className="text-sm sm:text-base font-medium leading-snug text-[var(--text-primary)]">
+                {profileSummary}
+              </p>
+
+              {vaultOpen && activeCase.personProfile && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
+                  {activeCase.personProfile.complexion && (
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Complexion
+                      </span>
+                      <span className="font-medium">{activeCase.personProfile.complexion}</span>
+                    </div>
+                  )}
+                  {activeCase.personProfile.clothing && (
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Clothing
+                      </span>
+                      <span className="font-medium">{activeCase.personProfile.clothing}</span>
+                    </div>
+                  )}
+                  {activeCase.personProfile.hair && (
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Hair
+                      </span>
+                      <span className="font-medium">{activeCase.personProfile.hair}</span>
+                    </div>
+                  )}
+                  {activeCase.personProfile.apparentBuild && (
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Apparent Build
+                      </span>
+                      <span className="font-medium">{activeCase.personProfile.apparentBuild}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Collapsible Full Restricted ID Vault Details */}
+              <div className="border-t border-[var(--border-hairline)] pt-2">
+                <button
+                  type="button"
+                  aria-expanded={vaultOpen}
+                  onClick={() =>
+                    setVaultOpen((v) => {
+                      const next = !v;
+                      if (next) {
+                        logIdVaultAccess(
+                          "FIELD_RESPONDER",
+                          "Field Unit-1",
+                          `Opened ID clues for ${activeCase.tagId} on Capture`
+                        );
+                      }
+                      return next;
+                    })
+                  }
+                  className="w-full py-1.5 flex items-center justify-between text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    Restricted ID Vault (
+                    {selectedZone
+                      ? `${zoneIds.length} of ${activeCase.idTraits.length}`
+                      : `${activeCase.idTraits.length} clues`}
+                    )
+                  </span>
+                  {vaultOpen ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {vaultOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.18 }}
+                      className="overflow-hidden divide-y divide-[var(--border-hairline)]"
+                    >
+                      {zoneIds.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedZone((prev) => (prev === t.bodyZone ? null : t.bodyZone))
+                          }
+                          className="w-full py-2 flex items-baseline justify-between gap-3 text-left text-xs hover:bg-[var(--bg-subtle)] px-1 rounded cursor-pointer"
+                        >
+                          <span>
+                            <span className="font-medium text-[var(--text-primary)]">
+                              {t.description}
+                            </span>
+                            <span className="ml-2 text-[var(--text-muted)] capitalize">
+                              {t.category}
+                              {t.conditionNote ? ` · ${t.conditionNote}` : ""}
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-medium text-[var(--accent-ops)] shrink-0">
+                            Locate
+                          </span>
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
           </section>
         </div>
       </div>
 
       {/* Sticky Voice Command Capsule */}
-      <div className="fixed bottom-[76px] sm:sticky sm:bottom-4 inset-x-0 z-30 flex justify-center px-3 sm:px-4 pb-0 sm:pb-4 pointer-events-none">
+      <div className="fixed bottom-[76px] md:sticky md:bottom-4 inset-x-0 z-30 flex justify-center px-3 sm:px-4 pb-0 sm:pb-4 pointer-events-none">
         <div className="pointer-events-auto w-full flex justify-center">
           <VoiceBar floating />
         </div>

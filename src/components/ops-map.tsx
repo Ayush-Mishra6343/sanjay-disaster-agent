@@ -328,7 +328,7 @@ function build3DTagElement(
     "aria-label",
     `Select tag ${tag.id}, ${tag.severity.toLowerCase()}, ${tag.stage}`
   );
-  wrap.style.cssText = `display:flex;flex-direction:column;align-items:center;cursor:pointer;pointer-events:auto;position:relative;z-index:${isSelected ? 40 : 14};transform:translateY(${ringSize / 2}px);outline:none;`;
+  wrap.style.cssText = `display:flex;flex-direction:column;align-items:center;cursor:pointer;pointer-events:auto;position:relative;z-index:${isSelected ? 40 : 14};transform:translateY(${ringSize / 2}px);`;
   if (onClick) {
     wrap.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -344,11 +344,11 @@ function build3DTagElement(
   }
 
   const pill = document.createElement("div");
-  pill.style.cssText = `display:inline-flex;align-items:center;gap:5px;padding:${isSelected ? "5px 10px" : "3px 8px"};border-radius:999px;background:${bg};color:${textColor};font-family:var(--font-mono),monospace;font-size:${isSelected ? "11px" : "10px"};font-weight:700;white-space:nowrap;box-shadow:0 8px 22px ${bg}66,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.88);`;
+  pill.style.cssText = `display:inline-flex;align-items:center;gap:5px;padding:${isSelected ? "5px 10px" : "3px 8px"};border-radius:999px;background:${bg};color:${textColor};font-family:var(--font-mono),monospace;font-size:${isSelected ? "11px" : "10px"};font-weight:700;white-space:nowrap;box-shadow:0 2px 5px #0006,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.88);`;
   pill.textContent = isSelected ? `${tag.id} · ${tag.stage}` : tag.id;
 
   const stem = document.createElement("div");
-  stem.style.cssText = `width:2px;height:${stemHeight}px;background:linear-gradient(to bottom, ${bg}, rgba(255,255,255,0.75));`;
+  stem.style.cssText = `width:2px;height:${stemHeight}px;background:${bg};`;
 
   const ring = document.createElement("div");
   ring.className = isUrgent ? "sanjay-sonar-ring" : "";
@@ -552,6 +552,17 @@ export function OpsMap(props: OpsMapProps) {
   );
 }
 
+function fitMapPadding(padding: Required<maplibregl.PaddingOptions>, width: number, height: number) {
+  const horizontal = Math.min(1, width * 0.58 / (padding.left + padding.right));
+  const vertical = Math.min(1, height * 0.58 / (padding.top + padding.bottom));
+  return {
+    top: Math.round(padding.top * vertical),
+    bottom: Math.round(padding.bottom * vertical),
+    left: Math.round(padding.left * horizontal),
+    right: Math.round(padding.right * horizontal),
+  };
+}
+
 function OpsMapInner({
   tagId = "SJ-042",
   location,
@@ -569,6 +580,7 @@ function OpsMapInner({
   fallback,
 }: OpsMapProps & { fallback: ReactNode }) {
   const [webglFailed, setWebglFailed] = useState(false);
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -666,9 +678,16 @@ function OpsMapInner({
       }
     });
 
-    const ro = new ResizeObserver(() => {
+    const ro = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const width = Math.round(entry.contentRect.width);
+      const height = Math.round(entry.contentRect.height);
+      if (!width || !height) return;
       try {
         map.resize();
+        setMapSize((previous) =>
+          previous.width === width && previous.height === height ? previous : { width, height }
+        );
       } catch {
         // ignore resize after teardown
       }
@@ -764,7 +783,7 @@ function OpsMapInner({
           "aria-label",
           `Select tag ${t.id}, ${t.severity.toLowerCase()}, ${t.stage}`
         );
-        el.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:${isSelected ? "5px 10px" : "4px 8px"};border-radius:999px;background:${color};color:${textColor};font-family:var(--font-mono),monospace;font-size:11px;font-weight:600;box-shadow:0 8px 22px ${color}66,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.85);white-space:nowrap;cursor:pointer;outline:none;`;
+        el.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:${isSelected ? "5px 10px" : "4px 8px"};border-radius:999px;background:${color};color:${textColor};font-family:var(--font-mono),monospace;font-size:11px;font-weight:600;box-shadow:0 2px 5px #0006,0 0 0 ${isSelected ? "2px" : "1px"} rgba(255,255,255,0.85);white-space:nowrap;cursor:pointer;`;
         const rIcon = document.createElement("span");
         rIcon.innerHTML = buildIconSvg("patient");
         rIcon.style.display = "inline-flex";
@@ -954,11 +973,15 @@ function OpsMapInner({
     drawRoute();
 
     // Smooth camera choreography based on mode (overview / focus / flat)
-    const camKey = `${viewMode}:${activeSelectedId}:${assignedHospitalId || recommendedHospitalId || "none"}:${hasFloatingPanels}`;
-    if (lastCameraKeyRef.current !== camKey) {
+    const width = mapSize.width || containerRef.current?.clientWidth || 0;
+    const height = mapSize.height || containerRef.current?.clientHeight || 0;
+    const camKey = `${viewMode}:${activeSelectedId}:${assignedHospitalId || recommendedHospitalId || "none"}:${hasFloatingPanels}:${width}:${height}`;
+    if (width && height && lastCameraKeyRef.current !== camKey) {
       lastCameraKeyRef.current = camKey;
-      const w = containerRef.current?.clientWidth ?? 600;
-      const applyPad = hasFloatingPanels && w >= 1024;
+      const hasDesktopPanels = hasFloatingPanels && width >= 1024;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const padding = (wide: Required<maplibregl.PaddingOptions>, narrow: Required<maplibregl.PaddingOptions>) =>
+        fitMapPadding(hasDesktopPanels ? wide : narrow, width, height);
 
       if (viewMode === "focus" && activeTag) {
         map.flyTo({
@@ -966,11 +989,11 @@ function OpsMapInner({
           zoom: 15.6,
           pitch: 62,
           bearing: -26,
-          padding: applyPad
-            ? { top: 80, bottom: 130, left: 260, right: 350 }
-            : { top: 60, bottom: 80, left: 20, right: 20 },
-          duration: 850,
-          essential: true,
+          padding: padding(
+            { top: 80, bottom: 130, left: 260, right: 350 },
+            { top: 70, bottom: 100, left: 20, right: 20 }
+          ),
+          duration: reduceMotion ? 0 : 650,
         });
       } else if (viewMode === "overview" && activeTag) {
         // Compute exact 3D camera directly inside fitBounds (no cancelling easeTo!)
@@ -980,13 +1003,14 @@ function OpsMapInner({
 
         if (!bounds.isEmpty()) {
           map.fitBounds(bounds, {
-            padding: applyPad
-              ? { top: 155, bottom: 235, left: 305, right: 405 }
-              : { top: 120, bottom: 185, left: 36, right: 36 },
-            maxZoom: applyPad ? 13.15 : 12.2,
-            pitch: 40,
+            padding: padding(
+              { top: 155, bottom: 235, left: 305, right: 405 },
+              { top: 104, bottom: 148, left: 24, right: 24 }
+            ),
+            maxZoom: hasDesktopPanels ? 13.15 : 12.2,
+            pitch: hasDesktopPanels ? 40 : 26,
             bearing: -8,
-            duration: 600,
+            duration: reduceMotion ? 0 : 600,
           });
         }
       } else {
@@ -996,13 +1020,16 @@ function OpsMapInner({
 
         if (!bounds.isEmpty()) {
           map.fitBounds(bounds, {
-            padding: applyPad
-              ? { top: 110, bottom: 155, left: 265, right: 365 }
-              : { top: 44, bottom: 52, left: 32, right: 32 },
-            maxZoom: applyPad ? 14.2 : 12.6,
+            padding: padding(
+              { top: 110, bottom: 155, left: 265, right: 365 },
+              hasFloatingPanels
+                ? { top: 80, bottom: 128, left: 20, right: 20 }
+                : { top: 28, bottom: 30, left: 18, right: 18 }
+            ),
+            maxZoom: hasDesktopPanels ? 14.2 : 12.6,
             pitch: 0,
             bearing: 0,
-            duration: 650,
+            duration: reduceMotion ? 0 : 550,
           });
         }
       }
@@ -1021,6 +1048,7 @@ function OpsMapInner({
     viewMode,
     allTags,
     selectedTagId,
+    mapSize,
   ]);
 
   if (webglFailed) {
