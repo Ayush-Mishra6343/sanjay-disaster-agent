@@ -176,20 +176,20 @@ sequenceDiagram
     participant H as Hospital ER (/hospital)
     actor Fam as Family (/family)
 
-    R->>F: Click New Person -> SJ-044 + attach photo
+    R->>F: Click New Person (creates SJ-044) and attach photo
     F->>A: POST /api/vision (case-bound)
     A-->>F: Forehead laceration + AI suggests RED (ID clues vaulted)
-    R->>F: Confirm RED (human decision) -> Alert Madhuraj
+    R->>F: Confirm RED (human decision), then alert Madhuraj
     F->>D: Debounced cloud push (250 ms)
     H->>A: Madhuraj declines (0 beds, ICU full)
-    A-->>H: SAARTHI ranks 5 Kanpur hospitals via OSRM -> recommends LLR
-    R->>H: Approve Reroute -> LLR clicks Accept Request (2 to 1 bed)
+    A-->>H: SAARTHI ranks 5 Kanpur hospitals via OSRM, recommends LLR
+    R->>H: Approve Reroute, then LLR clicks Accept Request (2 to 1 bed)
     R->>A: Hindi Q1: Sanjay, kya ye aspatal pahunch gaye?
-    A-->>R: Not yet. Hospital accepted; QR confirmation pending.
+    A-->>R: Not yet. Hospital accepted, QR confirmation pending.
     R->>A: No bleeding. The patient is unconscious.
     A-->>H: 0-LLM clause guard (289 ms) fires Alert v2 (locks QR scanner)
-    H->>H: Acknowledge v2 -> upload/scan SJ-042 -> 409 TAG_MISMATCH blocked
-    H->>A: Upload/scan SJ-044 -> POST /api/agent/verify-qr (HTTP 200)
+    H->>H: Acknowledge v2, scan SJ-042 (409 TAG_MISMATCH blocked)
+    H->>A: Scan SJ-044 via POST /api/agent/verify-qr (HTTP 200)
     A-->>D: Lock ARRIVED_QR_VERIFIED + server timestamp (12:36:16 IST)
     R->>A: Repeat Hindi Q2
     A-->>R: Yes. LLR Hospital confirmed arrival by QR at 12:36:16 IST.
@@ -209,13 +209,13 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    U[Voice / Text Input] --> S[sanitizeUserText<br/>strip injection & control chars]
-    S --> Q{Arrival Status<br/>Fast Path?}
-    Q -->|Yes| DB[Read Live Case Record<br/>grounded HI/EN reply]
-    Q -->|No| N{Clause-Scoped<br/>Negation Split}
-    N -->|ulti nahi hui or<br/>question only| OK[Log safely, no escalation]
-    N -->|no bleeding,<br/>patient is unconscious| V2[Fire Alert v2<br/>lock QR until Ack]
-    N -->|Open-ended| LLM[Gemini Orchestrator<br/>+ non-diagnostic guard]
+    U["Voice / Text Input"] --> S["sanitizeUserText<br/>strip injection and control chars"]
+    S --> Q{"Arrival Status<br/>Fast Path?"}
+    Q -->|"Yes"| DB["Read Live Case Record<br/>grounded HI/EN reply"]
+    Q -->|"No"| N{"Clause-Scoped<br/>Negation Split"}
+    N -->|"ulti nahi hui or question"| OK["Log safely, no escalation"]
+    N -->|"no bleeding, unconscious"| V2["Fire Alert v2<br/>lock QR until Ack"]
+    N -->|"Open-ended"| LLM["Gemini Orchestrator<br/>+ non-diagnostic guard"]
 ```
 
 <img src="docs/assets/ui_vaani_picker.png" alt="Sarvam Multilingual language picker showing 23 STT and 11 TTS Indian languages on the Live Map VoiceBar" width="100%" />
