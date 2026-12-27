@@ -119,7 +119,7 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 
 ## System Architecture
 
-<img src="docs/assets/arch_animated.svg" alt="Animated 4-layer architecture diagram showing Client PWA, 10 Typed API Routes with Edge Security, Agent and AI Proxies with 13-key Gemini pool, and Supabase Postgres 7 RLS tables plus OSRM" width="100%" />
+<img src="docs/assets/arch_editorial.svg" alt="4-layer System Architecture Blueprint showing Client PWA, 10 Typed API Routes with Edge Security, Agent and AI Proxies with 13-key Gemini pool, and Supabase Postgres 7 RLS tables plus OSRM" width="100%" />
 
 ### Registered Orchestrator Tools (Verified Live from `GET /api/health`)
 
@@ -148,7 +148,7 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 
 ## State Machine and Database RLS
 
-<img src="docs/assets/state_machine_rls.svg" alt="Animated 8-state patient lifecycle (STATUS_RANK 0 to 6) and Supabase Postgres 5 operational plus 2 restricted vault RLS tables" width="100%" />
+<img src="docs/assets/state_machine_editorial.svg" alt="8-state patient lifecycle (STATUS_RANK 0 to 6) and Supabase Postgres 5 operational plus 2 restricted vault RLS tables" width="100%" />
 
 > [!NOTE]
 > Showing all **8 live states** from `src/lib/sanjay-store.tsx` (`CAPTURED` Rank 0 through `ARRIVED_QR_VERIFIED` Rank 6) and exact Postgres table names (`hospitals`, `rescue_cases`, `clinical_observations`, `agent_traces`, `family_inquiries`, plus revoked vault tables `id_traits` and `id_access_audit`).
@@ -286,7 +286,7 @@ Durable marks (tattoo, watch, silver bangle) rank above clothing clues (mud ruin
 Measured directly against live production (`https://sanjay-disaster-agent.vercel.app`). Raw numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
 <div align="center">
-  <img src="docs/assets/bench_p50_latency.png" alt="Horizontal bar chart showing live production median latencies from 201 ms OSRM route to 1,443 ms Hindi STT" width="90%" />
+  <img src="docs/assets/bench_editorial.svg" alt="Horizontal bar chart showing live production median latencies from 201 ms OSRM route to 1,443 ms Hindi STT" width="100%" />
 </div>
 
 ### Automated & Live E2E Suites
@@ -325,7 +325,7 @@ Measured directly against live production (`https://sanjay-disaster-agent.vercel
 
 ## Why 5 Hospitals, and How It Scales
 
-<img src="docs/assets/scale_progression.png" alt="Scalability infographic showing progression from 5 central Kanpur demo hospitals to 50+ city-wide facilities and 500+ multi-city state deployments" width="100%" />
+<img src="docs/assets/scale_editorial.svg" alt="Scalability infographic showing progression from 5 central Kanpur demo hospitals to 50+ city-wide facilities and 500+ multi-city state deployments" width="100%" />
 
 Central Kanpur has dozens of hospitals and trauma clinics. The live demo seeds **5 major trauma nodes** (`Madhuraj`, `LLR`, `Mariampur`, `Regency`, `Fortune`) so bed counts, ICU status, decline flows, and OSRM road routes stay readable on one 3D screen during evaluation.
 

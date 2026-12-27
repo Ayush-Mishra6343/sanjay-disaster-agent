@@ -1,46 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 112" width="1200" height="112" role="img" aria-label="SANJAY Live Production Metrics">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 134" width="920" height="134" role="img" aria-label="SANJAY Key Production Metrics">
   <defs>
     <style>
-      .mono { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Consolas, monospace; }
-      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-      .dot { animation: pulse 2s ease-in-out infinite; }
+      .mono { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace; }
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
     </style>
   </defs>
-  <!-- 5 glass metric cards -->
-  <g transform="translate(0, 6)">
-    <rect x="2" y="2" width="228" height="96" rx="12" fill="#0B1324" stroke="#10B981" stroke-opacity="0.5" stroke-width="1.2"/>
-    <circle class="dot" cx="22" cy="24" r="4" fill="#34D399"/>
-    <text x="34" y="28" class="mono" font-size="10.5" fill="#6EE7B7" font-weight="700">LIVE VERIFICATION</text>
-    <text x="18" y="64" class="mono" font-size="28" fill="#F8FAFC" font-weight="800">44 / 44</text>
-    <text x="18" y="84" class="sans" font-size="11.5" fill="#94A3B8">26 security + 18 regression</text>
-  </g>
-  <g transform="translate(244, 6)">
-    <rect x="2" y="2" width="228" height="96" rx="12" fill="#0B1324" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="1.2"/>
-    <circle class="dot" cx="22" cy="24" r="4" fill="#38BDF8"/>
-    <text x="34" y="28" class="mono" font-size="10.5" fill="#7DD3FC" font-weight="700">0-LLM SAFETY GUARD</text>
-    <text x="18" y="64" class="mono" font-size="28" fill="#F8FAFC" font-weight="800">289 ms</text>
-    <text x="18" y="84" class="sans" font-size="11.5" fill="#94A3B8">p50 HI/EN negation split</text>
-  </g>
-  <g transform="translate(488, 6)">
-    <rect x="2" y="2" width="228" height="96" rx="12" fill="#0B1324" stroke="#A78BFA" stroke-opacity="0.5" stroke-width="1.2"/>
-    <circle class="dot" cx="22" cy="24" r="4" fill="#A78BFA"/>
-    <text x="34" y="28" class="mono" font-size="10.5" fill="#C4B5FD" font-weight="700">INDIC SPEECH</text>
-    <text x="18" y="64" class="mono" font-size="28" fill="#F8FAFC" font-weight="800">23 / 11</text>
-    <text x="18" y="84" class="sans" font-size="11.5" fill="#94A3B8">STT listen / TTS speak</text>
-  </g>
-  <g transform="translate(732, 6)">
-    <rect x="2" y="2" width="228" height="96" rx="12" fill="#0B1324" stroke="#F59E0B" stroke-opacity="0.5" stroke-width="1.2"/>
-    <circle class="dot" cx="22" cy="24" r="4" fill="#FBBF24"/>
-    <text x="34" y="28" class="mono" font-size="10.5" fill="#FDE68A" font-weight="700">OSRM STREET ETA</text>
-    <text x="18" y="64" class="mono" font-size="28" fill="#F8FAFC" font-weight="800">201 ms</text>
-    <text x="18" y="84" class="sans" font-size="11.5" fill="#94A3B8">p50 live Kanpur routing</text>
-  </g>
-  <g transform="translate(976, 6)">
-    <rect x="2" y="2" width="222" height="96" rx="12" fill="#0B1324" stroke="#EF4444" stroke-opacity="0.5" stroke-width="1.2"/>
-    <circle class="dot" cx="22" cy="24" r="4" fill="#F87171"/>
-    <text x="34" y="28" class="mono" font-size="10.5" fill="#FCA5A5" font-weight="700">DECOY QR BLOCK</text>
-    <text x="18" y="64" class="mono" font-size="28" fill="#F8FAFC" font-weight="800">409</text>
-    <text x="18" y="84" class="sans" font-size="11.5" fill="#94A3B8">682 ms · fail-closed gate</text>
+  <rect width="920" height="134" rx="14" fill="#FAF9F6" stroke="#E5E2DA" stroke-width="1.2"/>
+  <g transform="translate(16, 16)">
+    <!-- 5 cards, 170px wide each, 10px gap -->
+    <g transform="translate(0,0)">
+      <rect width="170" height="102" rx="10" fill="#FFFFFF" stroke="#E2E0DA"/>
+      <rect width="170" height="5" rx="2.5" fill="#5EB094"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#1A634D">LIVE TESTS</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#1A1D21">44/44</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#59626E">26 sec + 18 regr.</text>
+    </g>
+    <g transform="translate(180,0)">
+      <rect width="170" height="102" rx="10" fill="#FFFFFF" stroke="#E2E0DA"/>
+      <rect width="170" height="5" rx="2.5" fill="#6D9ED1"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#1E4E82">0-LLM GUARD</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#1A1D21">289ms</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#59626E">p50 negation split</text>
+    </g>
+    <g transform="translate(360,0)">
+      <rect width="170" height="102" rx="10" fill="#FFFFFF" stroke="#E2E0DA"/>
+      <rect width="170" height="5" rx="2.5" fill="#9A82C9"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#513880">INDIC SPEECH</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#1A1D21">23/11</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#59626E">STT / TTS langs</text>
+    </g>
+    <g transform="translate(540,0)">
+      <rect width="170" height="102" rx="10" fill="#FFFFFF" stroke="#E2E0DA"/>
+      <rect width="170" height="5" rx="2.5" fill="#C9A255"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#8A5E14">OSRM ROUTE</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#1A1D21">201ms</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#59626E">p50 Kanpur ETA</text>
+    </g>
+    <g transform="translate(720,0)">
+      <rect width="168" height="102" rx="10" fill="#FFFFFF" stroke="#E2E0DA"/>
+      <rect width="168" height="5" rx="2.5" fill="#D27E6B"/>
+      <text x="14" y="28" class="mono" font-size="10.5" font-weight="700" fill="#9E3622">DECOY QR</text>
+      <text x="14" y="64" class="mono" font-size="27" font-weight="800" fill="#1A1D21">409</text>
+      <text x="14" y="86" class="sans" font-size="11.5" fill="#59626E">682ms · fail-closed</text>
+    </g>
   </g>
 </svg>
