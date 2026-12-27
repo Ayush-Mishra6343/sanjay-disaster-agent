@@ -1,5 +1,6 @@
 "use client";
 
+import { passcodeHeader } from "@/lib/demo-passcode-client";
 import React, {
   createContext,
   useContext,
@@ -1115,7 +1116,7 @@ export function SanjayProvider({ children }: { children: React.ReactNode }) {
 
       void fetch("/api/cases", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...passcodeHeader() },
         body: JSON.stringify({ cases: validCases, hospitals: validHospitals }),
       })
         .then((res) => {

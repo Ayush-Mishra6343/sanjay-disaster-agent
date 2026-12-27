@@ -64,7 +64,7 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 | **Unidentified casualties** | Unconscious survivors cannot give a name. Paper triage tags tear, soak, or swap in transit. | Creates one persistent case ID (`SJ-044`), stores photo observations, and prints privacy-safe QR wristbands with zero personal data inside the URL. |
 | **Overloaded nearest ER** | Dispatching every ambulance to the closest hospital fills one ICU while open trauma beds minutes away stay unused. | Ranks all hospitals by trauma bed count, ICU status, and live OSRM road delays. Human dispatch approves every reroute before routing commits. |
 | **Noisy multilingual radio** | Field audio mixes Hindi, English, and regional languages. Naive LLM prompts turn questions or negations ("no vomiting") into fake alerts. | Runs a deterministic 0-LLM clause-scoped negation guard (`289 ms` p50) before LLM fallback across 23 STT and 11 TTS Indian languages. |
-| **Privacy loss during family search** | Posting casualty face photos exposes vulnerable patients, and mud degrades clothing clues. | Isolates identifying traits (tattoos, watches, bangles) inside a server-only Restricted ID Vault, ranks durable marks above clothing, masks callback numbers, and publishes zero victim photos. |
+| **Privacy loss during family search** | Posting casualty face photos exposes vulnerable patients, and mud degrades clothing clues. | Separates identifying traits (tattoos, watches, bangles) into a Restricted ID Vault (Postgres vault tables `id_traits` and `id_access_audit` are revoked from `anon`; seeded sample clues live in the browser for demo search), ranks durable marks above clothing, masks callback numbers, and publishes zero victim photos. |
 
 ## Six Coordinated Modules
 
@@ -83,7 +83,7 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
     <td width="33%" valign="top">
       <h3>SAARTHI</h3>
       <p><sub><code>/</code> · <code>/hospital</code> · <code>/api/agent</code></sub></p>
-      <p>Scores every hospital row in Postgres using bed capacity, ICU status, and OSRM road ETAs (<code>201 ms</code> p50). Waits for explicit human approval before committing a reroute.</p>
+      <p>Coordinates hospital ranking and reroute proposals using bed capacity, ICU status, and OSRM road ETAs (<code>201 ms</code> p50). Fixed rules score hospitals and check safety; humans approve every reroute.</p>
     </td>
   </tr>
   <tr>
@@ -114,8 +114,10 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arch_editorial_dark.svg" />
-  <img src="docs/assets/arch_editorial.svg" alt="4-layer System Architecture Blueprint showing Client PWA, 10 Typed API Routes with Edge Security, Agent and AI Proxies with 13-key Gemini pool, and Supabase Postgres 7 RLS tables plus OSRM" width="100%" />
+  <img src="docs/assets/arch_editorial.svg" alt="4-layer System Architecture Blueprint showing Client PWA, 10 Typed API Routes with Edge Security, Agent and AI Proxies, and Supabase Postgres 7 RLS tables plus OSRM" width="100%" />
 </picture>
+
+> **Note on agent role:** SANJAY coordinates triage, voice, routing, and reunification. Fixed deterministic rules score hospitals, propose reroutes, and run life-safety checks; humans approve every triage priority, reroute, and `Alert v2` acknowledgement.
 
 ### Registered Orchestrator Tools (Verified Live from `GET /api/health`)
 
@@ -137,8 +139,8 @@ When an earthquake or flood hits a dense Indian city, four operational failures 
 | `/field` | **Add Patient** | `New Person` tag creation, live Vision analysis, zoomable body chart, collapsed Restricted ID Vault, honest GPS/demo badge, and START triage selector. |
 | `/hospital` | **Hospitals** | ER queue, decline/reroute/accept controls, `Alert v2` banner, webcam + image-upload QR scanner, and cross-device scanned wristband view. |
 | `/family` | **Find Family** | Bilingual Hindi/English durable-mark search, zero public victim photos, callback inquiry form, and masked contact log. |
-| `/tag` | **QR Wristbands** | Printable thermal receipts pairing the active patient with a real second patient tag from the live map (`SJ-042` or `SJ-019`). |
-| `/health` | **System Health** | Internal live API, model, key-pool count, and tool diagnostics (zero secret values exposed; hidden from primary responder navbar). |
+| `/tag` | **QR Wristbands** | Printable thermal wristbands pairing the active patient with a real second patient tag from the live map (`SJ-042` or `SJ-019`). |
+| `/health` | **System Health** | Internal live API, model, and tool diagnostics (zero secret values exposed; hidden from primary responder navbar). |
 
 ## State Machine and Database RLS
 
@@ -196,7 +198,7 @@ sequenceDiagram
 `VAANI` proxies **Sarvam AI** on the server so API keys never enter browser bundles:
 - **Speech-to-Text (`saaras:v4`):** **23** Indian languages via `POST /api/voice/stt` (`10 MB` cap, `7 s` timeout, `preferredRegion = "bom1"`).
 - **Text-to-Speech (`bulbul:v4-flash`):** **11** Indian languages via `POST /api/voice/tts` (speaker allowlist, `2,000` char cap, `preferredRegion = "bom1"`).
-- **Orchestrator (`gemini-3-flash-preview`):** **13-key failover pool**, `maxTurns: 4`, grounded in live case records.
+- **Orchestrator (`gemini-3-flash-preview`):** `maxTurns: 4`, grounded in live case records.
 
 ### Deterministic Clause-Scoped Safety Guard (`289 ms` p50, Zero LLM Wait)
 
@@ -255,7 +257,7 @@ Durable marks (tattoo, watch, silver bangle) rank above clothing clues (mud ruin
 
 | Endpoint | Method | Rate Limit (per IP) | Payload / Media Cap | Timeout | Region / Safeguard |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `/api/health` | `GET` | none (read-only) | none | default | `no-store` JSON; reports 6 tools & key-pool size only |
+| `/api/health` | `GET` | none (read-only) | none | default | `no-store` JSON; reports 6 tools and configuration status only |
 | `/api/cases` | `GET` / `POST` | `60/m` GET · `40/m` POST | `64 KB` JSON (`limit 100`) | default | Kanpur bounds, Zod, `ARRIVED_QR_VERIFIED` overwrite guard; vault excluded |
 | `/api/route-geometry` | `GET` | `45/m` | query coords | `5 s` | Returns `400` on missing/blank coords; corridor arc fallback |
 | `/api/agent` | `POST` | `30/m` | `128 KB` JSON (`413`) | `maxDuration: 60` | 6-tool orchestrator, `maxTurns: 4`, Zod validation |
@@ -309,7 +311,7 @@ Measured directly against live production (`https://sanjay-disaster-agent.vercel
 - **App-level HTTP headers (`next.config.ts`):** `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)`. Vercel enforces `Strict-Transport-Security` at the edge, and `secureJson()` sets `Cache-Control: no-store` on API JSON.
 - **Database isolation:** Supabase Row Level Security is enabled on all 7 tables. `id_traits` and `id_access_audit` are strictly revoked from `anon` (verified `HTTP 401`, Postgres code `42501`). All cloud writes execute server-side through `SUPABASE_SERVICE_ROLE_KEY`.
 - **AI & input defenses:** Zod `safeParse` validation, sliding-window per-IP in-memory rate limits (`20 to 60 req/min`), strict byte caps (`413`) and MIME allowlists (`415` on both `/api/vision` and `/api/voice/stt`), prompt-injection stripping (`sanitizeUserText()`), and non-diagnostic output enforcement (`enforceNonDiagnosticLanguage()`).
-- **Secret hygiene:** Gemini (`13`-key failover pool), Sarvam, and Supabase service role keys stay server-only and are gitignored in `.env.local`. Full git history scanned clean before making this repository public.
+- **Secret hygiene:** Gemini, Sarvam, and Supabase service role keys stay server-only and are gitignored in `.env.local`. Cloud writes (`POST /api/cases`) and server-side family match (`POST /api/agent/reunify`) require `SANJAY_DEMO_PASSCODE` (fails closed with `503`/`401`). Full git history scanned clean before making this repository public.
 - **Production auth readiness:** Fail-closed Supabase JWT RBAC is wired in `src/lib/security/auth-guard.ts` behind `SANJAY_ENFORCE_AUTH=true` (running in disclosed `demo_rbac_unverified` mode pending municipal SSO).
 
 ## Why 5 Hospitals, and How It Scales
@@ -361,8 +363,8 @@ cp .env.example .env.local
 
 ```env
 GEMINI_API_KEY=your_gemini_key
-# Optional comma-separated failover pool (13 keys used in production)
-GEMINI_API_KEYS=key1,key2,key3
+# Required for cloud writes and server-side family match (set a long random value in Vercel)
+SANJAY_DEMO_PASSCODE=your_random_passcode
 SARVAM_API_KEY=your_sarvam_key
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key

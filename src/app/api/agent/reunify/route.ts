@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { requireDemoPasscode } from "@/lib/security/demo-passcode";
 import {
   enforceRateLimit,
   readJsonWithLimit,
@@ -12,6 +13,9 @@ import { persistIdAuditSafe } from "@/lib/agent/supabase-server";
 export async function POST(req: NextRequest) {
   const limited = enforceRateLimit(req, "api:agent:reunify", 20, 60_000);
   if (limited) return limited;
+
+  const denied = requireDemoPasscode(req);
+  if (denied) return denied;
 
   const body = await readJsonWithLimit(req, 64_000);
   if (!body.ok) return body.response;

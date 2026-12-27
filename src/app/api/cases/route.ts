@@ -8,6 +8,7 @@
  */
 
 import { NextRequest } from "next/server";
+import { requireDemoPasscode } from "@/lib/security/demo-passcode";
 import { z } from "zod";
 import { getServerSupabase } from "@/lib/agent/supabase-server";
 import { isValidKanpurCoord } from "@/lib/kanpur-geo";
@@ -116,6 +117,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = enforceRateLimit(req, "api:cases:post", 40, 60_000);
   if (limited) return limited;
+
+  const denied = requireDemoPasscode(req);
+  if (denied) return denied;
 
   if (!hasServiceRoleKey()) {
     return secureJson(

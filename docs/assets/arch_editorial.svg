@@ -69,7 +69,7 @@
       <text x="32" y="88" font-size="12" fill="#59626E">HI/EN negation (289 ms)</text>
       <rect x="212" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#C8E1D6"/>
       <text x="224" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">6-Tool Agent</text>
-      <text x="224" y="88" font-size="12" fill="#59626E">maxTurns: 4 · 13 keys</text>
+      <text x="224" y="88" font-size="12" fill="#59626E">maxTurns: 4 · Zod tools</text>
       <rect x="404" y="42" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#C8E1D6"/>
       <text x="416" y="66" font-size="13.5" font-weight="700" fill="#1A1D21">Gemini Vision</text>
       <text x="416" y="88" font-size="12" fill="#59626E">Injuries + vault traits</text>

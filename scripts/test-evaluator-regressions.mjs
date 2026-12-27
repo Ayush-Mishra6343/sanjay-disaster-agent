@@ -22,7 +22,10 @@ function assert(condition, name, detail = "") {
 async function postJson(path, body) {
   const res = await fetch(`${BASE}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-sanjay-passcode": encodeURIComponent(process.env.SANJAY_DEMO_PASSCODE || ""),
+    },
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));

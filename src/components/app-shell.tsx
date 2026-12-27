@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSanjay } from "@/lib/sanjay-store";
+import { promptForPasscode } from "@/lib/demo-passcode-client";
 import {
   Dialog,
   DialogContent,
@@ -273,6 +274,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="h-8 w-8 rounded-full inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] active:scale-[0.96] cursor-pointer"
             >
               {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={promptForPasscode}
+              aria-label="Staff passcode"
+              title="Staff passcode"
+              className="h-8 px-2 rounded-full text-xs text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              Staff
             </button>
 
             <button

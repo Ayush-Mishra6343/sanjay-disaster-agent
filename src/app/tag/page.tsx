@@ -104,14 +104,15 @@ export default function PrintableTagsPage() {
           </select>
           <Button size="sm" variant="ops" className="rounded-full px-4" onClick={() => window.print()}>
             <Printer className="h-3.5 w-3.5" strokeWidth={1.5} />
-            Print Receipts
+            Print Wristbands
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {tags.map((t) => {
-          const payload = `${t.tagId}|${t.triage}`;
+          const displayTriage = t.triage === "AMBER" ? "YELLOW" : t.triage;
+          const payload = `${t.tagId}|${displayTriage}`;
           const qrUrl = buildWristbandQrUrl(payload, origin, t.meta);
           return (
             <div key={t.tagId} className="space-y-2">
@@ -131,7 +132,7 @@ export default function PrintableTagsPage() {
                       t.triage
                     )}`}
                   >
-                    {t.triage === "AMBER" ? "YELLOW" : t.triage}
+                    {displayTriage}
                   </span>
                 </div>
 

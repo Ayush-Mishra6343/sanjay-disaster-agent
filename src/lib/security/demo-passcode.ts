@@ -1,0 +1,18 @@
+/** Shared staff passcode for the public demo. Fails closed when unset. Not a replacement for real sign-in. */
+import { createHash, timingSafeEqual } from "crypto";
+import { NextRequest } from "next/server";
+import { secureJson } from "./rate-limit";
+
+const digest = (v: string) => createHash("sha256").update(v).digest();
+
+export function requireDemoPasscode(req: NextRequest) {
+  const expected = process.env.SANJAY_DEMO_PASSCODE;
+  if (!expected) {
+    return secureJson({ error: "Staff passcode is not configured.", code: "AUTH_UNAVAILABLE" }, { status: 503 });
+  }
+  const given = req.headers.get("x-sanjay-passcode") ?? "";
+  if (!timingSafeEqual(digest(given), digest(encodeURIComponent(expected)))) {
+    return secureJson({ error: "Staff passcode required.", code: "UNAUTHORIZED" }, { status: 401 });
+  }
+  return null;
+}

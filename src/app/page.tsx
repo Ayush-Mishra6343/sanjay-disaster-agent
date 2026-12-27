@@ -1,5 +1,6 @@
 "use client";
 
+import { passcodeHeader } from "@/lib/demo-passcode-client";
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
@@ -125,7 +126,7 @@ export default function SpatialCommandHome() {
     try {
       const res = await fetch("/api/agent/reunify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...passcodeHeader() },
         body: JSON.stringify({
           query: q,
           actorName: "Control Desk",
